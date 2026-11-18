@@ -1,0 +1,547 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kaiboard Spec Review — Open Issues</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #0f1117;
+      --surface: #1a1d27;
+      --surface2: #222536;
+      --border: #2e3148;
+      --text: #e2e4f0;
+      --muted: #7b7f9e;
+      --accent: #7c6af7;
+      --accent-soft: #2e2b52;
+      --red: #f87171;
+      --red-soft: #3b1f1f;
+      --yellow: #fbbf24;
+      --yellow-soft: #2d2413;
+      --green: #34d399;
+      --green-soft: #0f2d22;
+      --blue: #60a5fa;
+      --blue-soft: #0f1f3b;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      padding: 2rem 1rem;
+    }
+
+    .container {
+      max-width: 900px;
+      margin: 0 auto;
+    }
+
+    header {
+      margin-bottom: 3rem;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 1.5rem;
+    }
+
+    header h1 {
+      font-size: 1.75rem;
+      font-weight: 700;
+      color: #fff;
+      margin-bottom: 0.4rem;
+    }
+
+    header p {
+      color: var(--muted);
+      font-size: 0.95rem;
+    }
+
+    .legend {
+      display: flex;
+      gap: 1.5rem;
+      flex-wrap: wrap;
+      margin-bottom: 2.5rem;
+    }
+
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 0.4rem;
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .dot.structural { background: var(--red); }
+    .dot.ux        { background: var(--yellow); }
+    .dot.gap       { background: var(--blue); }
+
+    .section-label {
+      font-size: 0.7rem;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 1rem;
+    }
+
+    .cards {
+      display: flex;
+      flex-direction: column;
+      gap: 1.25rem;
+      margin-bottom: 3rem;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      transition: border-color 0.15s;
+    }
+
+    .card:hover { border-color: var(--accent); }
+
+    .card-header {
+      display: flex;
+      align-items: flex-start;
+      gap: 1rem;
+      padding: 1.1rem 1.25rem 0.9rem;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .issue-num {
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: var(--muted);
+      min-width: 28px;
+      padding-top: 2px;
+    }
+
+    .card-header-text { flex: 1; }
+
+    .card-title {
+      font-size: 1rem;
+      font-weight: 600;
+      color: #fff;
+      margin-bottom: 0.25rem;
+    }
+
+    .card-meta {
+      display: flex;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+
+    .tag {
+      font-size: 0.72rem;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 4px;
+      letter-spacing: 0.04em;
+    }
+
+    .tag.structural { background: var(--red-soft);    color: var(--red);    }
+    .tag.ux         { background: var(--yellow-soft); color: var(--yellow); }
+    .tag.gap        { background: var(--blue-soft);   color: var(--blue);   }
+    .tag.cost       { background: var(--green-soft);  color: var(--green);  }
+
+    .tickets {
+      font-size: 0.75rem;
+      color: var(--muted);
+    }
+
+    .chevron {
+      font-size: 0.8rem;
+      color: var(--muted);
+      transition: transform 0.2s;
+      padding-top: 2px;
+    }
+
+    .card.open .chevron { transform: rotate(90deg); }
+
+    .card-body {
+      display: none;
+      padding: 0 1.25rem 1.25rem 3.5rem;
+      border-top: 1px solid var(--border);
+    }
+
+    .card.open .card-body { display: block; }
+
+    .card-body p {
+      font-size: 0.9rem;
+      color: #c5c8e0;
+      margin-top: 1rem;
+      line-height: 1.65;
+    }
+
+    .card-body p + p { margin-top: 0.75rem; }
+
+    .conflict {
+      background: var(--surface2);
+      border-left: 3px solid var(--red);
+      border-radius: 4px;
+      padding: 0.75rem 1rem;
+      margin-top: 1rem;
+      font-size: 0.85rem;
+    }
+
+    .conflict .conflict-label {
+      font-size: 0.7rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--red);
+      margin-bottom: 0.4rem;
+    }
+
+    .conflict code {
+      font-family: 'SF Mono', 'Fira Code', monospace;
+      font-size: 0.82rem;
+      background: #1e1e2e;
+      padding: 1px 5px;
+      border-radius: 3px;
+      color: #a9b4d9;
+    }
+
+    .grilling-q {
+      background: var(--accent-soft);
+      border-left: 3px solid var(--accent);
+      border-radius: 4px;
+      padding: 0.75rem 1rem;
+      margin-top: 1rem;
+      font-size: 0.88rem;
+      color: #c5c8ff;
+      font-style: italic;
+    }
+
+    .grilling-q::before {
+      content: "Grill: ";
+      font-style: normal;
+      font-weight: 700;
+      color: var(--accent);
+    }
+
+    .summary-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 1rem;
+      margin-bottom: 3rem;
+    }
+
+    .summary-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1.25rem;
+      text-align: center;
+    }
+
+    .summary-card .count {
+      font-size: 2.25rem;
+      font-weight: 800;
+      line-height: 1;
+      margin-bottom: 0.5rem;
+    }
+
+    .summary-card .label {
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+
+    .count.structural { color: var(--red); }
+    .count.ux         { color: var(--yellow); }
+    .count.gap        { color: var(--blue); }
+
+    footer {
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.8rem;
+      padding-top: 2rem;
+      border-top: 1px solid var(--border);
+    }
+  </style>
+</head>
+<body>
+<div class="container">
+
+  <header>
+    <h1>Kaiboard Spec — Open Issues</h1>
+    <p>10 gaps, inconsistencies, and things worth grilling before writing the spec. Click any card to expand.</p>
+  </header>
+
+  <div class="summary-grid">
+    <div class="summary-card">
+      <div class="count structural">4</div>
+      <div class="label">Structural — will become bugs</div>
+    </div>
+    <div class="summary-card">
+      <div class="count ux">3</div>
+      <div class="label">UX-critical — confusing to users</div>
+    </div>
+    <div class="summary-card">
+      <div class="count gap">3</div>
+      <div class="label">Gaps — underspecified, safe to defer</div>
+    </div>
+  </div>
+
+  <div class="section-label">Structural — resolve before building</div>
+  <div class="cards">
+
+    <!-- Issue 1 -->
+    <div class="card" onclick="toggle(this)">
+      <div class="card-header">
+        <div class="issue-num">#1</div>
+        <div class="card-header-text">
+          <div class="card-title">Bookmark scraping timing: on-demand vs. eager</div>
+          <div class="card-meta">
+            <span class="tag structural">Structural</span>
+            <span class="tickets">Tickets 05 vs 02, 12, 13</span>
+          </div>
+        </div>
+        <div class="chevron">▶</div>
+      </div>
+      <div class="card-body">
+        <p><strong>Ticket 05 (Data Model)</strong> says scraping is on-demand — "scrape when user opens bookmark." But <strong>Ticket 02 (Content Pipeline)</strong> and the map both describe scraping happening when the user <em>pastes</em> the URL. Ticket 12 assumes questions and similar resources are generated <em>at ingest</em>, not on first open.</p>
+        <div class="conflict">
+          <div class="conflict-label">Contradiction</div>
+          Ticket 05: <code>on-demand scraping (scrape when user opens bookmark)</code><br/>
+          Ticket 02 pipeline: <code>ProcessURL</code> is called at paste time, stores the article before any open
+        </div>
+        <p>This changes the UX flow entirely. Do you see a loading state when <em>pasting</em>, or when <em>opening</em>? Ticket 12's ingest-time enrichment (similar resources, question generation) only makes sense if scraping is eager.</p>
+        <div class="grilling-q">Is scraping triggered by pasting the URL, or by first opening the bookmark?</div>
+      </div>
+    </div>
+
+    <!-- Issue 2 -->
+    <div class="card" onclick="toggle(this)">
+      <div class="card-header">
+        <div class="issue-num">#2</div>
+        <div class="card-header-text">
+          <div class="card-title">Chunk creation timing vs. ingest-time enrichment</div>
+          <div class="card-meta">
+            <span class="tag structural">Structural</span>
+            <span class="tickets">Tickets 10, 12, 13</span>
+          </div>
+        </div>
+        <div class="chevron">▶</div>
+      </div>
+      <div class="card-body">
+        <p><strong>Ticket 10</strong> says chunk transform is <em>on-demand</em> — advancing into a chunk triggers its transform. But <strong>Ticket 12</strong> says questions are "generated once at chunk-transform time, cached" and <strong>Ticket 13</strong> says similar resources run "async at bookmark ingest, after validation/transform."</p>
+        <div class="conflict">
+          <div class="conflict-label">Contradiction</div>
+          Ticket 10: lazy on-demand transform per chunk<br/>
+          Ticket 12: questions generated at chunk-transform time (implies eager)<br/>
+          Ticket 13: similar resources at ingest (async), before any chunk is opened
+        </div>
+        <p>If transforms are lazy, question generation is also lazy — but enrichment (similar resources) is eager. You can't have ingest-time similar resources per chunk if the chunk hasn't been transformed yet.</p>
+        <div class="grilling-q">Are all chunks transformed eagerly at ingest, or lazily on first access? And does question gen follow the same timing?</div>
+      </div>
+    </div>
+
+    <!-- Issue 4 -->
+    <div class="card" onclick="toggle(this)">
+      <div class="card-header">
+        <div class="issue-num">#4</div>
+        <div class="card-header-text">
+          <div class="card-title">Validation soft-flag contradicts the pipeline's hard-reject</div>
+          <div class="card-meta">
+            <span class="tag structural">Structural</span>
+            <span class="tickets">Tickets 07, 10 vs content-pipeline.md</span>
+          </div>
+        </div>
+        <div class="chevron">▶</div>
+      </div>
+      <div class="card-body">
+        <p>Tickets 07 and 10 say a non-tech validation rejection is a <em>soft flag</em> — content is still stored and typable, just tagged with a banner. The user decides.</p>
+        <div class="conflict">
+          <div class="conflict-label">Contradiction — code vs. policy</div>
+          content-pipeline.md <code>ProcessURL</code>:<br/>
+          <code>if !validation.IsValid &lbrace; log.Printf("rejected..."); return nil &rbrace;</code><br/><br/>
+          This is a hard reject — nothing is stored when IsValid is false.
+        </div>
+        <p>The code and the policy directly disagree. If you implement the code as written, rejected content disappears silently — no soft flag, no banner, no typing possible.</p>
+        <div class="grilling-q">What does IsValid:false actually do — hard reject (don't store) or soft flag (store with banner)?</div>
+      </div>
+    </div>
+
+    <!-- Issue 5 -->
+    <div class="card" onclick="toggle(this)">
+      <div class="card-header">
+        <div class="issue-num">#5</div>
+        <div class="card-header-text">
+          <div class="card-title">Duplicate URLs and shared content ownership</div>
+          <div class="card-meta">
+            <span class="tag structural">Structural</span>
+            <span class="tickets">Tickets 05, 10</span>
+          </div>
+        </div>
+        <div class="chevron">▶</div>
+      </div>
+      <div class="card-body">
+        <p>Ticket 10 says duplicate URLs reuse existing article content (no re-scrape). Ticket 05 says bookmarks have a <code>user_id</code>. So if User A and User B both paste the same URL, do they share the same filesystem article?</p>
+        <p>Nothing defines what happens when User A deletes their bookmark. Does the shared article file get deleted, breaking User B's access? Who "owns" the scraped content — the first user to paste it, or all users equally?</p>
+        <div class="grilling-q">Is scraped article content global (shared across users) or per-user? If global, who controls deletion and re-scraping?</div>
+      </div>
+    </div>
+
+  </div>
+
+  <div class="section-label">UX-critical — resolve before designing screens</div>
+  <div class="cards">
+
+    <!-- Issue 3 -->
+    <div class="card" onclick="toggle(this)">
+      <div class="card-header">
+        <div class="issue-num">#3</div>
+        <div class="card-header-text">
+          <div class="card-title">Semaphore budget doesn't account for teach-turn feedback calls</div>
+          <div class="card-meta">
+            <span class="tag ux">UX-critical</span>
+            <span class="tickets">Tickets 11, 12</span>
+          </div>
+        </div>
+        <div class="chevron">▶</div>
+      </div>
+      <div class="card-body">
+        <p>Ticket 11 defines the global semaphore as <strong>2 concurrent scrapes + 2 LLM calls</strong>. Ticket 12 adds per-answer feedback calls and per-chunk question generation under the same cap.</p>
+        <p>With even 10 users typing and submitting answers simultaneously, mentor feedback gets queued behind a background transform. Getting a "busy, try again" error after submitting a teach-turn answer is a terrible experience — it breaks the learning loop at exactly the wrong moment.</p>
+        <p>This was never resolved. Mentor feedback is latency-sensitive (user is waiting for a response). Background transforms are not.</p>
+        <div class="grilling-q">Should mentor feedback LLM calls be on a separate semaphore, or have higher priority than background transforms?</div>
+      </div>
+    </div>
+
+    <!-- Issue 9 -->
+    <div class="card" onclick="toggle(this)">
+      <div class="card-header">
+        <div class="issue-num">#9</div>
+        <div class="card-header-text">
+          <div class="card-title">Teach Turn footer visible during active typing — trigger mismatch</div>
+          <div class="card-meta">
+            <span class="tag ux">UX-critical</span>
+            <span class="tickets">Ticket 15</span>
+          </div>
+        </div>
+        <div class="chevron">▶</div>
+      </div>
+      <div class="card-body">
+        <p>Ticket 15 says "Mentor feedback for the current teach turn still surfaces as a small footer under Write so feedback isn't hidden" during Focused Mode. But Focused Mode triggers automatically on <code>keydown</code> in Write when a Typing Session is active.</p>
+        <p>A teach turn happens <em>after</em> a chunk is fully typed — not during. So during an active typing session, there is no pending teach turn. The teach turn footer only becomes relevant <em>after</em> typing completes, which is also when Focused Mode should exit.</p>
+        <div class="conflict">
+          <div class="conflict-label">Trigger mismatch</div>
+          Focused Mode active = chunk currently being typed (no teach turn yet)<br/>
+          Teach Turn footer = shown after chunk is typed (Focused Mode should exit)
+        </div>
+        <div class="grilling-q">Does Focused Mode exit on chunk completion (triggering the teach turn), or does it stay active through the Q&A? What's the exact transition?</div>
+      </div>
+    </div>
+
+    <!-- Issue 10 -->
+    <div class="card" onclick="toggle(this)">
+      <div class="card-header">
+        <div class="issue-num">#10</div>
+        <div class="card-header-text">
+          <div class="card-title">Last-viewed chunk position: localStorage vs. server-side</div>
+          <div class="card-meta">
+            <span class="tag ux">UX-critical</span>
+            <span class="tickets">Ticket 15, 05</span>
+          </div>
+        </div>
+        <div class="chevron">▶</div>
+      </div>
+      <div class="card-body">
+        <p>Ticket 15 says scroll offset and last-focused chunk are stored in <code>localStorage</code> (client-side only). But Kaiboard is a multi-device learning tool — chunk progress and teach turn state are server-side so they survive device switches.</p>
+        <p>The inconsistency: a user logs in on a new device, sees their progress (server-side), but the app opens at chunk 1 because the last-viewed position is localStorage-only. For a typing app where "resume where you left off" is core, this feels broken.</p>
+        <div class="grilling-q">Should the last-active chunk position be persisted server-side on the Bookmark or Chunk record? Or is localStorage acceptable and "resume" just means continuing from the last mastered chunk?</div>
+      </div>
+    </div>
+
+  </div>
+
+  <div class="section-label">Gaps — underspecified, safe to defer but worth noting</div>
+  <div class="cards">
+
+    <!-- Issue 6 -->
+    <div class="card" onclick="toggle(this)">
+      <div class="card-header">
+        <div class="issue-num">#6</div>
+        <div class="card-header-text">
+          <div class="card-title">Export Snapshot delivery and history</div>
+          <div class="card-meta">
+            <span class="tag gap">Gap</span>
+            <span class="tickets">Ticket 12, CONTEXT.md</span>
+          </div>
+        </div>
+        <div class="chevron">▶</div>
+      </div>
+      <div class="card-body">
+        <p>Ticket 12 says the export is generated on demand (<code>GET /exports/:bookmarkId.md</code>) and not stored. Download and copy-to-clipboard are the affordances.</p>
+        <p>Unresolved: if the user exports twice at different points of progress (different teach turns answered), do they get different files? Is there any export history? What's the filename — is it the bookmark slug or something timestamped?</p>
+        <div class="grilling-q">Is export always a snapshot of current state (no history), or should past exports be accessible? And what's the filename convention?</div>
+      </div>
+    </div>
+
+    <!-- Issue 7 -->
+    <div class="card" onclick="toggle(this)">
+      <div class="card-header">
+        <div class="issue-num">#7</div>
+        <div class="card-header-text">
+          <div class="card-title">Teach loop cost delta not yet in the cost model</div>
+          <div class="card-meta">
+            <span class="tag cost">Cost gap</span>
+            <span class="tickets">Cost map "Not yet specified", Ticket 03</span>
+          </div>
+        </div>
+        <div class="chevron">▶</div>
+      </div>
+      <div class="card-body">
+        <p>The cost map explicitly lists the per-Q&A-turn LLM cost delta as "Not yet specified." Ticket 12 gives rough numbers (question gen ~$0.001–0.002, feedback ~$0.001/answer), but these haven't been rolled up into the cost model.</p>
+        <p>Ticket 03 (Unit Economics) is currently <code>Status: open</code> and blocked on this. The per-user cost changes once you add teach-turn calls — especially if users are active learners who submit multiple answers per chunk.</p>
+        <div class="grilling-q">What's the expected number of Q&A turns per active user per month, and what does that add to the ~$0.0484/bookmark baseline?</div>
+      </div>
+    </div>
+
+    <!-- Issue 8 -->
+    <div class="card" onclick="toggle(this)">
+      <div class="card-header">
+        <div class="issue-num">#8</div>
+        <div class="card-header-text">
+          <div class="card-title">gpt-4o-mini for question generation is a conditional, not a decision</div>
+          <div class="card-meta">
+            <span class="tag gap">Gap</span>
+            <span class="tickets">Ticket 12</span>
+          </div>
+        </div>
+        <div class="chevron">▶</div>
+      </div>
+      <div class="card-body">
+        <p>Ticket 12 says: "<code>gpt-4o-mini</code> is enough for question gen — <code>gpt-4o</code> only if quality fails." The conditional was never resolved. Question quality is central to the teach loop — if the questions are shallow, the whole learning loop feels weak.</p>
+        <p>There's no defined quality bar, no test criteria, and no explicit decision to lock <code>mini</code> as the firm choice for question generation.</p>
+        <div class="grilling-q">Is gpt-4o-mini the firm decision for question generation, or do you want to prototype and compare output quality before locking the model?</div>
+      </div>
+    </div>
+
+  </div>
+
+  <footer>
+    Kaiboard spec review · Generated from .scratch/kaiboard/ · Aug 2026
+  </footer>
+
+</div>
+
+<script>
+  function toggle(card) {
+    card.classList.toggle('open');
+  }
+</script>
+</body>
+</html>
