@@ -1,0 +1,20 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: kaiboard
+      POSTGRES_PASSWORD: kaiboard
+      POSTGRES_DB: kaiboard
+    ports: ["5432:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+  backend:
+    build: { context: ./backend, dockerfile: Dockerfile }
+    environment:
+      DATABASE_URL: postgres://kaiboard:kaiboard@postgres:5432/kaiboard?sslmode=disable
+      CONTENT_DIR: /data/content
+      PORT: 8080
+    ports: ["8080:8080"]
+    volumes: [./content:/data/content]
+    depends_on: [postgres]
+volumes:
+  pgdata:
