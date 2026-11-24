@@ -678,3 +678,627 @@ body {
     width: 90px;
   }
 }
+
+/* ==========================================================================
+   Gamelogy HUD, Bookmark Quests, Checkpoints & Rabbit Holes (good-css)
+   ========================================================================== */
+
+:root {
+  --xp-accent: oklch(0.62 0.16 255);
+  --star-gold: oklch(0.76 0.16 82);
+  --bonfire-amber: oklch(0.68 0.18 48);
+  --portal-violet: oklch(0.58 0.19 295);
+  --combo-fire: oklch(0.63 0.21 30);
+}
+
+[data-theme="dark"] {
+  --xp-accent: oklch(0.72 0.15 255);
+  --star-gold: oklch(0.83 0.15 84);
+  --bonfire-amber: oklch(0.75 0.17 50);
+  --portal-violet: oklch(0.73 0.18 295);
+  --combo-fire: oklch(0.72 0.20 32);
+}
+
+.hidden {
+  display: none !important;
+}
+
+.header-center {
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+/* Gamelogy HUD Pill */
+.gamelogy-hud {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding-inline: 10px;
+  padding-block: 4px;
+  border-radius: 999px;
+  background-color: var(--primary-d1);
+  border: 1px solid var(--primary-d2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-level {
+  font-weight: 700;
+  color: var(--xp-accent);
+}
+
+.hud-rank {
+  font-weight: 600;
+  color: var(--secondary-f1);
+}
+
+.hud-xp-track {
+  inline-size: 64px;
+  block-size: 6px;
+  border-radius: 999px;
+  background-color: var(--primary-d2);
+  overflow: clip;
+}
+
+.hud-xp-fill {
+  block-size: 100%;
+  background-color: var(--xp-accent);
+  border-radius: 999px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .hud-xp-fill {
+    transition: inline-size 0.3s ease-out;
+  }
+}
+
+.hud-xp-text {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  color: var(--secondary);
+}
+
+.hud-combo {
+  padding-inline: 6px;
+  padding-block: 1px;
+  border-radius: 4px;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  background-color: color-mix(in oklch, var(--combo-fire) 16%, transparent);
+  color: var(--combo-fire);
+}
+
+.hud-combo.hot {
+  background-color: var(--combo-fire);
+  color: oklch(0.98 none 0);
+}
+
+/* Bookmarks Panel */
+.bookmarks-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-block: 4px;
+}
+
+.bookmark-ingest-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.bookmark-url-input {
+  flex: 1 1 320px;
+  min-inline-size: 0;
+  padding-inline: 12px;
+  padding-block: 9px;
+  border-radius: 6px;
+  border: 1px solid var(--primary-d2);
+  background-color: var(--primary-l1);
+  color: var(--secondary);
+  font-family: var(--font-mono);
+  font-size: 13px;
+}
+
+.bookmark-url-input:focus-visible {
+  outline: 2px solid var(--xp-accent);
+  outline-offset: 1px;
+}
+
+.btn-quest-primary,
+.btn-quest-example,
+.btn-stage-nav,
+.btn-dive {
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  padding-inline: 14px;
+  padding-block: 8px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.btn-quest-primary {
+  background-color: var(--accent);
+  color: oklch(0.98 none 0);
+}
+
+.btn-quest-example {
+  background-color: var(--primary-d1);
+  color: var(--secondary);
+  border-color: var(--primary-d2);
+}
+
+.btn-stage-nav {
+  background-color: var(--primary-d1);
+  color: var(--secondary);
+  border-color: var(--primary-d2);
+  padding-inline: 10px;
+  padding-block: 5px;
+  font-size: 12px;
+}
+
+.btn-stage-nav:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.btn-sm {
+  padding-inline: 10px;
+  padding-block: 5px;
+  font-size: 12px;
+}
+
+.btn-quest-primary:focus-visible,
+.btn-quest-example:focus-visible,
+.btn-stage-nav:focus-visible,
+.btn-dive:focus-visible,
+.nav-tab:focus-visible,
+.checkpoint-node:focus-visible,
+.bookmark-pill:focus-visible {
+  outline: 2px solid var(--xp-accent);
+  outline-offset: 2px;
+}
+
+.btn-quest-primary:active,
+.btn-quest-example:active,
+.btn-stage-nav:active:not(:disabled),
+.btn-dive:active {
+  transform: translateY(1px);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .btn-quest-primary:hover {
+    background-color: var(--accent-l1);
+  }
+  .btn-quest-example:hover,
+  .btn-stage-nav:hover:not(:disabled) {
+    background-color: var(--primary-d2);
+  }
+  .nav-tab:hover {
+    background-color: var(--primary-d1);
+    color: var(--secondary);
+  }
+}
+
+.bookmark-status {
+  font-size: 12px;
+  color: var(--secondary-f1);
+  min-block-size: 16px;
+}
+
+.bookmark-status.error {
+  color: var(--error);
+  font-weight: 600;
+}
+
+/* Saved Bookmarks Strip */
+.bookmark-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.bookmark-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding-inline: 10px;
+  padding-block: 6px;
+  border-radius: 6px;
+  background-color: var(--primary-l1);
+  border: 1px solid var(--primary-d2);
+  color: var(--secondary);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.bookmark-pill.active {
+  border-color: var(--xp-accent);
+  background-color: color-mix(in oklch, var(--xp-accent) 12%, var(--primary-l1));
+}
+
+.bookmark-depth-tag {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  padding-inline: 5px;
+  padding-block: 1px;
+  border-radius: 4px;
+  background-color: color-mix(in oklch, var(--portal-violet) 18%, transparent);
+  color: var(--portal-violet);
+}
+
+.bookmark-pill-stars {
+  color: var(--star-gold);
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.bookmark-pill-delete {
+  background: transparent;
+  border: none;
+  color: var(--secondary-f2);
+  cursor: pointer;
+  font-size: 13px;
+  padding-inline: 3px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .bookmark-pill-delete:hover {
+    color: var(--error);
+  }
+}
+
+/* Active Quest HUD */
+.quest-hud {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: 8px;
+  background-color: var(--primary-l1);
+  border: 1px solid var(--primary-d2);
+}
+
+.rabbithole-breadcrumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.crumb-btn {
+  background-color: color-mix(in oklch, var(--portal-violet) 12%, transparent);
+  color: var(--portal-violet);
+  border: 1px solid color-mix(in oklch, var(--portal-violet) 30%, transparent);
+  border-radius: 999px;
+  padding-inline: 9px;
+  padding-block: 2px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.crumb-btn.current {
+  background-color: var(--portal-violet);
+  color: oklch(0.98 none 0);
+}
+
+.crumb-sep {
+  color: var(--secondary-f2);
+}
+
+.checkpoint-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.checkpoint-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-inline-size: 0;
+}
+
+.checkpoint-stage-pill {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  padding-inline: 8px;
+  padding-block: 2px;
+  border-radius: 4px;
+  background-color: color-mix(in oklch, var(--bonfire-amber) 18%, transparent);
+  color: var(--bonfire-amber);
+}
+
+.checkpoint-title {
+  font-size: clamp(0.95rem, 1.5vw, 1.1rem);
+  font-weight: 700;
+  color: var(--secondary);
+}
+
+.checkpoint-xp-pill {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--xp-accent);
+  background-color: color-mix(in oklch, var(--xp-accent) 14%, transparent);
+  padding-inline: 7px;
+  padding-block: 2px;
+  border-radius: 4px;
+}
+
+.checkpoint-nav-controls {
+  display: flex;
+  gap: 6px;
+}
+
+/* Checkpoint Stage Trail (Bonfires) */
+.checkpoint-map {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.checkpoint-node {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding-inline: 8px;
+  padding-block: 4px;
+  border-radius: 5px;
+  border: 1px solid var(--primary-d2);
+  background-color: var(--primary);
+  color: var(--secondary-f1);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.checkpoint-node.active {
+  border-color: var(--bonfire-amber);
+  background-color: color-mix(in oklch, var(--bonfire-amber) 14%, var(--primary));
+  color: var(--secondary);
+  font-weight: 700;
+}
+
+.checkpoint-node.cleared {
+  border-color: color-mix(in oklch, var(--star-gold) 65%, var(--primary-d2));
+  background-color: color-mix(in oklch, var(--star-gold) 14%, var(--primary));
+  color: var(--secondary);
+}
+
+.checkpoint-node-stars {
+  color: var(--star-gold);
+  letter-spacing: -1px;
+}
+
+/* Checkpoint Cleared Banner */
+.checkpoint-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 6px;
+  background-color: color-mix(in oklch, var(--star-gold) 16%, var(--primary));
+  border: 1px solid color-mix(in oklch, var(--star-gold) 55%, transparent);
+  font-size: 13px;
+}
+
+.banner-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.banner-stars {
+  color: var(--star-gold);
+  font-size: 16px;
+  letter-spacing: 2px;
+}
+
+.banner-xp {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  color: var(--xp-accent);
+}
+
+.banner-badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* Inline Rabbit Hole Anchor Highlighting in Typing Text */
+.char-span.rabbit-anchor {
+  text-decoration: underline dotted var(--portal-violet);
+  text-underline-offset: 4px;
+}
+
+.char-span.rabbit-discovered {
+  text-decoration: underline solid var(--portal-violet);
+  text-underline-offset: 4px;
+  background-color: color-mix(in oklch, var(--portal-violet) 12%, transparent);
+}
+
+/* Rabbit Holes Portal Deck */
+.rabbithole-deck {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: 8px;
+  background-color: var(--primary-l1);
+  border: 1px solid var(--primary-d2);
+}
+
+.deck-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.deck-title-group {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.deck-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--portal-violet);
+}
+
+.deck-subtitle {
+  font-size: 12px;
+  color: var(--secondary-f2);
+}
+
+.badges-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.badge-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding-inline: 8px;
+  padding-block: 2px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background-color: color-mix(in oklch, var(--star-gold) 18%, var(--primary));
+  border: 1px solid color-mix(in oklch, var(--star-gold) 45%, transparent);
+  color: var(--secondary);
+}
+
+.rabbithole-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
+  gap: 10px;
+}
+
+.rabbithole-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background-color: var(--primary);
+  border: 1px solid var(--primary-d2);
+}
+
+.rabbithole-card.discovered {
+  border-color: var(--portal-violet);
+  background-color: color-mix(in oklch, var(--portal-violet) 8%, var(--primary));
+}
+
+.rabbithole-card.visited {
+  border-color: var(--success);
+}
+
+.rh-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.rh-label {
+  font-weight: 700;
+  font-size: 13px;
+  color: var(--secondary);
+  overflow: clip;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rh-status {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  padding-inline: 6px;
+  padding-block: 2px;
+  border-radius: 4px;
+  background-color: var(--primary-d1);
+  color: var(--secondary-f2);
+  flex-shrink: 0;
+}
+
+.rabbithole-card.discovered .rh-status {
+  background-color: color-mix(in oklch, var(--portal-violet) 20%, transparent);
+  color: var(--portal-violet);
+}
+
+.rabbithole-card.visited .rh-status {
+  background-color: color-mix(in oklch, var(--success) 20%, transparent);
+  color: var(--success);
+}
+
+.rh-host {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--secondary-f2);
+}
+
+.rh-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-block-start: 2px;
+}
+
+.btn-dive {
+  padding-inline: 10px;
+  padding-block: 5px;
+  font-size: 12px;
+  background-color: var(--portal-violet);
+  color: oklch(0.98 none 0);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .btn-dive:hover {
+    background-color: color-mix(in oklch, var(--portal-violet) 85%, oklch(0.2 none 0));
+  }
+}
+
+.rh-ext-link {
+  font-size: 11px;
+  color: var(--secondary-f1);
+  text-decoration: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .rh-ext-link:hover {
+    text-decoration: underline;
+    color: var(--secondary);
+  }
+}
+
+.rabbithole-empty {
+  font-size: 12px;
+  color: var(--secondary-f2);
+  font-style: italic;
+}

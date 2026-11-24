@@ -1,9 +1,11 @@
 /**
- * KAIBOARD — Keybr-Reverse-Engineered Touch Typing Engine
+ * KAIBOARD — Touch Typing + Bookmark Quests, Checkpoints & Rabbit Holes
  * Real-Time Go + SSE + Modern ES6 Web Client
  */
 
-// 1. Audio Synthesizer (Mechanical Key Click)
+const EXAMPLE_URL = "https://sockpuppet.org/blog/2026/08/20/stop-making-tuis/";
+
+// 1. Audio Synthesizer (Mechanical Key Click + Gamelogy Chimes)
 class SoundFX {
   constructor() {
     this.ctx = null;
@@ -26,7 +28,6 @@ class SoundFX {
     const gain = this.ctx.createGain();
 
     if (isError) {
-      // Error thud
       osc.type = "sawtooth";
       osc.frequency.setValueAtTime(140, this.ctx.currentTime);
       osc.frequency.exponentialRampToValueAtTime(60, this.ctx.currentTime + 0.08);
@@ -37,7 +38,6 @@ class SoundFX {
       osc.start();
       osc.stop(this.ctx.currentTime + 0.08);
     } else {
-      // Satisfying mechanical switch click
       const freq = 1200 + (Math.random() * 400 - 200);
       osc.type = "triangle";
       osc.frequency.setValueAtTime(freq, this.ctx.currentTime);
@@ -50,11 +50,50 @@ class SoundFX {
       osc.stop(this.ctx.currentTime + 0.035);
     }
   }
+
+  playDiscoveryChime() {
+    if (!this.enabled) return;
+    this.init();
+    if (!this.ctx || this.ctx.state !== "running") return;
+
+    const now = this.ctx.currentTime;
+    [523.25, 659.25].forEach((freq, idx) => {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(freq, now + idx * 0.07);
+      gain.gain.setValueAtTime(0.08, now + idx * 0.07);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.07 + 0.16);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now + idx * 0.07);
+      osc.stop(now + idx * 0.07 + 0.16);
+    });
+  }
+
+  playCheckpointCleared() {
+    if (!this.enabled) return;
+    this.init();
+    if (!this.ctx || this.ctx.state !== "running") return;
+
+    const now = this.ctx.currentTime;
+    [523.25, 659.25, 783.99, 1046.5].forEach((freq, idx) => {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(freq, now + idx * 0.08);
+      gain.gain.setValueAtTime(0.09, now + idx * 0.08);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.08 + 0.22);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now + idx * 0.08);
+      osc.stop(now + idx * 0.08 + 0.22);
+    });
+  }
 }
 
-// 2. ANSI Keyboard Layout Definition for SVG
+// 2. ANSI Keyboard Layout Definition for SVG (58 keys)
 const KEYBOARD_LAYOUT = [
-  // Row 0
   [
     { code: "Backquote", label: "`", shift: "~", w: 38 },
     { code: "Digit1", label: "1", shift: "!", w: 38 },
@@ -71,7 +110,6 @@ const KEYBOARD_LAYOUT = [
     { code: "Equal", label: "=", shift: "+", w: 38 },
     { code: "Backspace", label: "Backspace", w: 72 },
   ],
-  // Row 1
   [
     { code: "Tab", label: "Tab", w: 52 },
     { code: "KeyQ", label: "Q", char: "q", w: 38 },
@@ -88,7 +126,6 @@ const KEYBOARD_LAYOUT = [
     { code: "BracketRight", label: "]", shift: "}", w: 38 },
     { code: "Backslash", label: "\\", shift: "|", w: 58 },
   ],
-  // Row 2
   [
     { code: "CapsLock", label: "Caps Lock", w: 60 },
     { code: "KeyA", label: "A", char: "a", w: 38 },
@@ -104,7 +141,6 @@ const KEYBOARD_LAYOUT = [
     { code: "Quote", label: "'", shift: '"', w: 38 },
     { code: "Enter", label: "Enter", w: 76 },
   ],
-  // Row 3
   [
     { code: "ShiftLeft", label: "Shift", w: 78 },
     { code: "KeyZ", label: "Z", char: "z", w: 38 },
@@ -119,7 +155,6 @@ const KEYBOARD_LAYOUT = [
     { code: "Slash", label: "/", shift: "?", w: 38 },
     { code: "ShiftRight", label: "Shift", w: 86 },
   ],
-  // Row 4
   [
     { code: "ControlLeft", label: "Ctrl", w: 56 },
     { code: "AltLeft", label: "Alt", w: 46 },
@@ -129,9 +164,8 @@ const KEYBOARD_LAYOUT = [
   ],
 ];
 
-// Map character to physical code
 const CHAR_TO_CODE = {};
-KEYBOARD_LAYOUT.flat().forEach(k => {
+KEYBOARD_LAYOUT.flat().forEach((k) => {
   if (k.char) CHAR_TO_CODE[k.char.toLowerCase()] = k.code;
   if (k.label && k.label.length === 1) CHAR_TO_CODE[k.label.toLowerCase()] = k.code;
   if (k.shift) CHAR_TO_CODE[k.shift] = k.code;
@@ -142,12 +176,23 @@ CHAR_TO_CODE[" "] = "Space";
 class KeybrApp {
   constructor() {
     this.sound = new SoundFX();
+    this.mode = "practice"; // "practice" | "bookmarks"
+
+    // Practice state
     this.lessonText = "";
     this.targetKey = "E";
     this.unlockedKeys = [];
     this.allKeys = [];
+
+    // Bookmark Quest state
+    this.bookmarks = [];
+    this.activeBookmark = null;
+    this.breadcrumbs = [];
+    this.discoveredInRun = new Set();
+
+    // Shared Typing Engine state
     this.charIndex = 0;
-    this.charStatus = []; // 'pending' | 'hit' | 'miss'
+    this.charStatus = [];
     this.totalKeystrokes = 0;
     this.correctHits = 0;
     this.errorsCount = 0;
@@ -155,7 +200,47 @@ class KeybrApp {
     this.timerInterval = null;
     this.sse = null;
 
-    // DOM Elements
+    // DOM Elements — Header & Modes
+    this.tabPractice = document.getElementById("tabPractice");
+    this.tabBookmarks = document.getElementById("tabBookmarks");
+    this.practiceOnlyRowKeys = document.getElementById("practiceOnlyRowKeys");
+    this.practiceOnlyRowCurrent = document.getElementById("practiceOnlyRowCurrent");
+    this.bookmarksPanel = document.getElementById("bookmarksPanel");
+    this.rabbitHoleDeck = document.getElementById("rabbitHoleDeck");
+
+    // DOM Elements — Gamelogy HUD
+    this.hudLevel = document.getElementById("hudLevel");
+    this.hudRank = document.getElementById("hudRank");
+    this.hudXpFill = document.getElementById("hudXpFill");
+    this.hudXpText = document.getElementById("hudXpText");
+    this.hudCombo = document.getElementById("hudCombo");
+    this.badgesStrip = document.getElementById("badgesStrip");
+
+    // DOM Elements — Bookmarks, Checkpoints & Rabbit Holes
+    this.bookmarkForm = document.getElementById("bookmarkForm");
+    this.bookmarkUrlInput = document.getElementById("bookmarkUrlInput");
+    this.bookmarkScrapeBtn = document.getElementById("bookmarkScrapeBtn");
+    this.bookmarkExampleBtn = document.getElementById("bookmarkExampleBtn");
+    this.bookmarkStatus = document.getElementById("bookmarkStatus");
+    this.bookmarkList = document.getElementById("bookmarkList");
+    this.questHud = document.getElementById("questHud");
+    this.rabbitHoleBreadcrumbs = document.getElementById("rabbitHoleBreadcrumbs");
+    this.checkpointStagePill = document.getElementById("checkpointStagePill");
+    this.checkpointTitle = document.getElementById("checkpointTitle");
+    this.checkpointXpPill = document.getElementById("checkpointXpPill");
+    this.checkpointMap = document.getElementById("checkpointMap");
+    this.btnPrevCheckpoint = document.getElementById("btnPrevCheckpoint");
+    this.btnNextCheckpoint = document.getElementById("btnNextCheckpoint");
+    this.checkpointBanner = document.getElementById("checkpointBanner");
+    this.bannerStars = document.getElementById("bannerStars");
+    this.bannerHeading = document.getElementById("bannerHeading");
+    this.bannerXp = document.getElementById("bannerXp");
+    this.bannerBadges = document.getElementById("bannerBadges");
+    this.btnBannerNext = document.getElementById("btnBannerNext");
+    this.rabbitHoleGrid = document.getElementById("rabbitHoleGrid");
+    this.rabbitHoleSummary = document.getElementById("rabbitHoleSummary");
+
+    // DOM Elements — Core Typing & Metrics
     this.textBuffer = document.getElementById("textBuffer");
     this.hiddenInput = document.getElementById("hiddenInput");
     this.focusOverlay = document.getElementById("focusOverlay");
@@ -197,9 +282,9 @@ class KeybrApp {
     const gap = 3;
     let curY = 0;
 
-    KEYBOARD_LAYOUT.forEach((row, rowIdx) => {
+    KEYBOARD_LAYOUT.forEach((row) => {
       let curX = 0;
-      row.forEach(key => {
+      row.forEach((key) => {
         const g = document.createElementNS("http://www.w3.org/2000/svg", "g");
         g.setAttribute("class", "svg-key");
         g.setAttribute("id", `key-${key.code}`);
@@ -214,7 +299,6 @@ class KeybrApp {
         rect.setAttribute("ry", "4");
         g.appendChild(rect);
 
-        // Primary text
         if (key.label) {
           const txt = document.createElementNS("http://www.w3.org/2000/svg", "text");
           txt.setAttribute("x", key.w / 2);
@@ -225,7 +309,6 @@ class KeybrApp {
           g.appendChild(txt);
         }
 
-        // Shifted character if applicable
         if (key.shift) {
           const shiftTxt = document.createElementNS("http://www.w3.org/2000/svg", "text");
           shiftTxt.setAttribute("x", key.w / 2);
@@ -244,33 +327,88 @@ class KeybrApp {
   }
 
   setupEventListeners() {
-    // Focus handling
+    // Mode switching
+    this.tabPractice.addEventListener("click", () => this.switchMode("practice"));
+    this.tabBookmarks.addEventListener("click", () => this.switchMode("bookmarks"));
+
+    // Bookmark ingestion
+    this.bookmarkForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const url = this.bookmarkUrlInput.value.trim();
+      if (!url) return;
+      await this.scrapeBookmark(url);
+    });
+
+    this.bookmarkExampleBtn.addEventListener("click", async () => {
+      this.bookmarkUrlInput.value = EXAMPLE_URL;
+      await this.scrapeBookmark(EXAMPLE_URL);
+    });
+
+    this.btnPrevCheckpoint.addEventListener("click", () => {
+      if (!this.activeBookmark) return;
+      const prev = this.activeBookmark.activeCheckpoint - 1;
+      if (prev >= 0) this.selectCheckpoint(prev);
+    });
+
+    this.btnNextCheckpoint.addEventListener("click", () => {
+      if (!this.activeBookmark) return;
+      const next = this.activeBookmark.activeCheckpoint + 1;
+      if (next < this.activeBookmark.checkpoints.length) this.selectCheckpoint(next);
+    });
+
+    this.btnBannerNext.addEventListener("click", () => {
+      this.checkpointBanner.classList.add("hidden");
+      if (this.activeBookmark) {
+        this.loadActiveCheckpointIntoBuffer();
+        this.focusInput();
+      }
+    });
+
+    // Focus handling (never steal focus from URL input or buttons!)
     this.typingSection.addEventListener("click", () => this.focusInput());
     this.focusOverlay.addEventListener("click", () => this.focusInput());
     window.addEventListener("keydown", (e) => {
+      const activeTag = document.activeElement ? document.activeElement.tagName : "";
+      if (activeTag === "INPUT" || activeTag === "SELECT" || activeTag === "BUTTON") {
+        return;
+      }
       if (document.activeElement !== this.hiddenInput && !e.metaKey && !e.ctrlKey) {
         this.focusInput();
       }
     });
 
     this.hiddenInput.addEventListener("blur", () => {
-      this.focusOverlay.classList.remove("hidden");
+      const activeTag = document.activeElement ? document.activeElement.tagName : "";
+      // Don't dim the typing area while user is interacting with bookmark form
+      if (this.mode === "bookmarks" && (activeTag === "INPUT" || activeTag === "BUTTON")) {
+        return;
+      }
+      if (this.lessonText) {
+        this.focusOverlay.classList.remove("hidden");
+      }
     });
+
     this.hiddenInput.addEventListener("focus", () => {
       this.focusOverlay.classList.add("hidden");
     });
 
-    // Keystroke input handling
     this.hiddenInput.addEventListener("keydown", (e) => this.handleKeyDown(e));
 
     // Toolbar buttons
-    document.getElementById("btnReset").addEventListener("click", () => this.resetLesson());
-    document.getElementById("btnSkip").addEventListener("click", () => this.loadNewLesson());
+    document.getElementById("btnReset").addEventListener("click", () => this.resetCurrentTyping());
+    document.getElementById("btnSkip").addEventListener("click", () => {
+      if (this.mode === "bookmarks" && this.activeBookmark) {
+        const next = (this.activeBookmark.activeCheckpoint + 1) % this.activeBookmark.checkpoints.length;
+        this.selectCheckpoint(next);
+      } else {
+        this.loadNewLesson();
+      }
+    });
+
     document.getElementById("btnToggleKeyboard").addEventListener("click", () => {
       this.keyboardSection.classList.toggle("hidden-kb");
     });
 
-    // Sound toggle
     const soundBtn = document.getElementById("soundToggle");
     const soundIcon = document.getElementById("soundIcon");
     soundBtn.addEventListener("click", () => {
@@ -278,7 +416,6 @@ class KeybrApp {
       soundIcon.textContent = this.sound.enabled ? "🔊" : "🔇";
     });
 
-    // Theme toggle
     const themeBtn = document.getElementById("themeToggle");
     themeBtn.addEventListener("click", () => {
       const current = document.documentElement.getAttribute("data-theme") || "light";
@@ -286,13 +423,40 @@ class KeybrApp {
       document.documentElement.setAttribute("data-theme", next);
     });
 
-    // Settings trigger
     document.getElementById("btnSettings").addEventListener("click", () => {
       alert("Settings modal will be available in next phase.");
     });
+
     document.getElementById("btnTour").addEventListener("click", () => {
-      alert("Touch Typing Practice: Type the highlighted words. The algorithm adapts to your weak spots.");
+      alert("Practice Mode trains touch typing key-by-key. Bookmarks Mode scrapes any web article into subtitle checkpoints and interactive Rabbit Hole portals!");
     });
+  }
+
+  async switchMode(mode) {
+    this.mode = mode;
+    this.tabPractice.classList.toggle("active", mode === "practice");
+    this.tabBookmarks.classList.toggle("active", mode === "bookmarks");
+
+    this.practiceOnlyRowKeys.classList.toggle("hidden", mode !== "practice");
+    this.practiceOnlyRowCurrent.classList.toggle("hidden", mode !== "practice");
+    this.bookmarksPanel.classList.toggle("hidden", mode !== "bookmarks");
+    this.rabbitHoleDeck.classList.toggle("hidden", mode !== "bookmarks");
+
+    if (mode === "practice") {
+      this.checkpointBanner.classList.add("hidden");
+      await this.loadNewLesson();
+      this.focusInput();
+    } else {
+      await this.refreshBookmarks();
+      if (this.activeBookmark) {
+        this.loadActiveCheckpointIntoBuffer();
+        this.focusInput();
+      } else {
+        this.lessonText = "";
+        this.textBuffer.innerHTML = `<span class="rabbithole-empty">Paste any article URL above or click "Example: Stop Making TUIs" to begin your Bookmark Quest.</span>`;
+        this.focusOverlay.classList.add("hidden");
+      }
+    }
   }
 
   focusInput() {
@@ -320,6 +484,14 @@ class KeybrApp {
         const payload = JSON.parse(e.data);
         this.updateStateView(payload);
       });
+      this.sse.addEventListener("checkpoint:completed", (e) => {
+        const payload = JSON.parse(e.data);
+        if (payload.state) this.updateStateView(payload.state);
+      });
+      this.sse.addEventListener("rabbithole:discovered", (e) => {
+        const payload = JSON.parse(e.data);
+        if (payload.state) this.updateStateView(payload.state);
+      });
     } catch (err) {
       console.warn("SSE connection error:", err);
     }
@@ -336,6 +508,370 @@ class KeybrApp {
       console.error("Failed to fetch state:", err);
     }
   }
+
+  // ==================== BOOKMARKS, CHECKPOINTS & RABBIT HOLES ====================
+
+  async refreshBookmarks() {
+    try {
+      const res = await fetch("/api/bookmarks");
+      if (!res.ok) return;
+      const data = await res.json();
+      this.bookmarks = data.bookmarks || [];
+      if (data.gamelogy) this.renderGamelogyHud(data.gamelogy);
+
+      const targetId = (this.activeBookmark && this.bookmarks.some((b) => b.id === this.activeBookmark.id))
+        ? this.activeBookmark.id
+        : data.activeBookmarkId || (this.bookmarks[0] ? this.bookmarks[0].id : "");
+
+      if (targetId) {
+        await this.openBookmark(targetId, false);
+      } else {
+        this.activeBookmark = null;
+        this.breadcrumbs = [];
+        this.renderBookmarkList();
+        this.questHud.classList.add("hidden");
+        this.rabbitHoleGrid.innerHTML = `<span class="rabbithole-empty">No active quest yet. Scrape an article URL to uncover inline rabbit holes.</span>`;
+      }
+    } catch (err) {
+      console.error("Failed to fetch bookmarks:", err);
+    }
+  }
+
+  async scrapeBookmark(url, opts = {}) {
+    this.setBookmarkStatus("Scraping HTML, building subtitle checkpoints, and mapping rabbit holes...", false);
+    this.bookmarkScrapeBtn.disabled = true;
+
+    try {
+      const res = await fetch("/api/bookmarks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          url,
+          parentId: opts.parentId || "",
+          parentLabel: opts.parentLabel || "",
+          rabbitHoleId: opts.rabbitHoleId || "",
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        this.setBookmarkStatus(data.error || "Failed to scrape article URL.", true);
+        return;
+      }
+
+      this.activeBookmark = data.bookmark;
+      this.breadcrumbs = data.breadcrumbs || [];
+      if (data.state) {
+        this.bookmarks = data.state.bookmarks || [];
+        this.updateStateView(data.state);
+      }
+
+      this.checkpointBanner.classList.add("hidden");
+      const diveSuffix = opts.parentId ? ` (Dived to Depth ${this.activeBookmark.depth}, +50 Explorer XP!)` : "";
+      this.setBookmarkStatus(
+        `Quest ready: "${this.activeBookmark.title}" — ${this.activeBookmark.checkpoints.length} checkpoints, ${this.activeBookmark.totalLinks} rabbit holes${diveSuffix}`,
+        false
+      );
+
+      this.renderBookmarkList();
+      this.renderQuestHud();
+      this.loadActiveCheckpointIntoBuffer();
+      this.focusInput();
+    } catch (err) {
+      this.setBookmarkStatus(`Scrape error: ${err.message}`, true);
+    } finally {
+      this.bookmarkScrapeBtn.disabled = false;
+    }
+  }
+
+  async openBookmark(id, shouldFocus = true) {
+    try {
+      const res = await fetch(`/api/bookmarks/${encodeURIComponent(id)}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      this.activeBookmark = data.bookmark;
+      this.breadcrumbs = data.breadcrumbs || [];
+      if (data.gamelogy) this.renderGamelogyHud(data.gamelogy);
+
+      this.checkpointBanner.classList.add("hidden");
+      this.renderBookmarkList();
+      this.renderQuestHud();
+      this.loadActiveCheckpointIntoBuffer();
+      if (shouldFocus) this.focusInput();
+    } catch (err) {
+      console.error("Failed to open bookmark:", err);
+    }
+  }
+
+  async deleteBookmark(id) {
+    try {
+      const res = await fetch(`/api/bookmarks/${encodeURIComponent(id)}`, { method: "DELETE" });
+      if (!res.ok) return;
+      if (this.activeBookmark && this.activeBookmark.id === id) {
+        this.activeBookmark = null;
+      }
+      await this.refreshBookmarks();
+    } catch (err) {
+      console.error("Failed to delete bookmark:", err);
+    }
+  }
+
+  async selectCheckpoint(index) {
+    if (!this.activeBookmark) return;
+    try {
+      const res = await fetch(`/api/bookmarks/${encodeURIComponent(this.activeBookmark.id)}/checkpoint/select`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ index }),
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      this.activeBookmark = data.bookmark;
+      this.breadcrumbs = data.breadcrumbs || this.breadcrumbs;
+      this.checkpointBanner.classList.add("hidden");
+      this.renderQuestHud();
+      this.loadActiveCheckpointIntoBuffer();
+      this.focusInput();
+    } catch (err) {
+      console.error("Failed to select checkpoint:", err);
+    }
+  }
+
+  setBookmarkStatus(msg, isError = false) {
+    this.bookmarkStatus.textContent = msg;
+    this.bookmarkStatus.classList.toggle("error", isError);
+  }
+
+  renderBookmarkList() {
+    this.bookmarkList.innerHTML = "";
+    this.bookmarks.forEach((bm) => {
+      const pill = document.createElement("div");
+      pill.className = `bookmark-pill${this.activeBookmark && this.activeBookmark.id === bm.id ? " active" : ""}`;
+      pill.setAttribute("data-testid", "bookmark-pill");
+      pill.setAttribute("tabindex", "0");
+      pill.addEventListener("click", (e) => {
+        if (e.target.closest(".bookmark-pill-delete")) return;
+        this.openBookmark(bm.id);
+      });
+
+      const depthTag = document.createElement("span");
+      depthTag.className = "bookmark-depth-tag";
+      depthTag.textContent = `D${bm.depth}`;
+      pill.appendChild(depthTag);
+
+      const titleSpan = document.createElement("span");
+      titleSpan.textContent = bm.title;
+      pill.appendChild(titleSpan);
+
+      const starsSpan = document.createElement("span");
+      starsSpan.className = "bookmark-pill-stars";
+      starsSpan.textContent = `★ ${bm.totalStars}/${bm.maxStars}`;
+      pill.appendChild(starsSpan);
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "bookmark-pill-delete";
+      delBtn.title = "Remove bookmark";
+      delBtn.textContent = "×";
+      delBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        this.deleteBookmark(bm.id);
+      });
+      pill.appendChild(delBtn);
+
+      this.bookmarkList.appendChild(pill);
+    });
+  }
+
+  renderQuestHud() {
+    if (!this.activeBookmark) {
+      this.questHud.classList.add("hidden");
+      return;
+    }
+    this.questHud.classList.remove("hidden");
+
+    // 1. Rabbit Hole Depth Breadcrumbs
+    this.rabbitHoleBreadcrumbs.innerHTML = "";
+    const crumbs = this.breadcrumbs.length > 0
+      ? this.breadcrumbs
+      : [{ id: this.activeBookmark.id, title: this.activeBookmark.title, depth: this.activeBookmark.depth }];
+
+    crumbs.forEach((c, idx) => {
+      if (idx > 0) {
+        const sep = document.createElement("span");
+        sep.className = "crumb-sep";
+        sep.textContent = "→";
+        this.rabbitHoleBreadcrumbs.appendChild(sep);
+      }
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `crumb-btn${c.id === this.activeBookmark.id ? " current" : ""}`;
+      btn.setAttribute("data-testid", `crumb-depth-${c.depth}`);
+      btn.textContent = `Depth ${c.depth}: ${c.title}`;
+      btn.addEventListener("click", () => {
+        if (c.id !== this.activeBookmark.id) this.openBookmark(c.id);
+      });
+      this.rabbitHoleBreadcrumbs.appendChild(btn);
+    });
+
+    // 2. Active Checkpoint Metadata
+    const cps = this.activeBookmark.checkpoints || [];
+    const activeIdx = this.activeBookmark.activeCheckpoint || 0;
+    const cp = cps[activeIdx];
+    if (!cp) return;
+
+    this.checkpointStagePill.textContent = `Checkpoint ${activeIdx + 1} / ${cps.length}`;
+    this.checkpointTitle.textContent = cp.title;
+    this.checkpointXpPill.textContent = `+${cp.xpReward} XP`;
+    this.btnPrevCheckpoint.disabled = activeIdx <= 0;
+    this.btnNextCheckpoint.disabled = activeIdx >= cps.length - 1;
+
+    // 3. Checkpoint Bonfire Stage Map (compact window if > 14 stages so huge essays stay crisp)
+    this.checkpointMap.innerHTML = "";
+    let start = 0;
+    let end = cps.length;
+    if (cps.length > 14) {
+      start = Math.max(0, activeIdx - 5);
+      end = Math.min(cps.length, start + 12);
+      if (end - start < 12) start = Math.max(0, end - 12);
+    }
+
+    for (let i = start; i < end; i++) {
+      const nodeCP = cps[i];
+      const btn = document.createElement("button");
+      btn.type = "button";
+      let cls = "checkpoint-node";
+      if (i === activeIdx) cls += " active";
+      else if (nodeCP.completed) cls += " cleared";
+      btn.className = cls;
+      btn.setAttribute("data-testid", `checkpoint-node-${i}`);
+      btn.title = `${nodeCP.title} (${nodeCP.wordCount} words, ${nodeCP.rabbitHoles.length} rabbit holes)`;
+
+      const icon = nodeCP.completed ? "🔥" : (i === activeIdx ? "◉" : "○");
+      const starsStr = nodeCP.stars > 0 ? ` ${"★".repeat(nodeCP.stars)}` : "";
+      btn.innerHTML = `<span>${icon} ${i + 1}</span>${starsStr ? `<span class="checkpoint-node-stars">${starsStr}</span>` : ""}`;
+
+      btn.addEventListener("click", () => this.selectCheckpoint(i));
+      this.checkpointMap.appendChild(btn);
+    }
+
+    // 4. Rabbit Holes Portal Deck for active checkpoint
+    this.renderRabbitHolesDeck(cp);
+  }
+
+  renderRabbitHolesDeck(cp) {
+    const holes = (cp && cp.rabbitHoles) ? cp.rabbitHoles : [];
+    const discoveredCount = holes.filter((h) => h.discovered).length;
+    this.rabbitHoleSummary.textContent = holes.length > 0
+      ? `${discoveredCount}/${holes.length} discovered in "${cp.title}"`
+      : `No inline links in "${cp.title}" — clear this stage to progress!`;
+
+    this.rabbitHoleGrid.innerHTML = "";
+    if (holes.length === 0) {
+      this.rabbitHoleGrid.innerHTML = `<span class="rabbithole-empty">This checkpoint has no outbound links. Advance to the next subtitle checkpoint to uncover new rabbit holes.</span>`;
+      return;
+    }
+
+    holes.forEach((rh) => {
+      const card = document.createElement("div");
+      let cls = "rabbithole-card";
+      if (rh.visited) cls += " visited";
+      else if (rh.discovered) cls += " discovered";
+      card.className = cls;
+      card.setAttribute("data-testid", "rabbithole-card");
+      card.setAttribute("data-rabbithole-id", rh.id);
+
+      const statusText = rh.visited ? "Visited 🐇" : (rh.discovered ? "Discovered ✨" : "Signal");
+
+      card.innerHTML = `
+        <div class="rh-card-top">
+          <span class="rh-label" title="${this.escapeAttr(rh.label)}">${this.escapeHTML(rh.label)}</span>
+          <span class="rh-status" data-testid="rabbithole-status">${statusText}</span>
+        </div>
+        <div class="rh-host">${this.escapeHTML(rh.host)}</div>
+        <div class="rh-actions">
+          <button type="button" class="btn-dive" data-testid="rabbithole-dive-btn">Dive 🐇 (+50 XP)</button>
+          <a class="rh-ext-link" href="${this.escapeAttr(rh.url)}" target="_blank" rel="noopener noreferrer">Source ↗</a>
+        </div>
+      `;
+
+      card.querySelector(".btn-dive").addEventListener("click", () => {
+        this.scrapeBookmark(rh.url, {
+          parentId: this.activeBookmark.id,
+          parentLabel: rh.label,
+          rabbitHoleId: rh.id,
+        });
+      });
+
+      this.rabbitHoleGrid.appendChild(card);
+    });
+  }
+
+  getActiveCheckpoint() {
+    if (!this.activeBookmark || !this.activeBookmark.checkpoints) return null;
+    return this.activeBookmark.checkpoints[this.activeBookmark.activeCheckpoint] || null;
+  }
+
+  loadActiveCheckpointIntoBuffer() {
+    const cp = this.getActiveCheckpoint();
+    if (!cp) return;
+
+    this.lessonText = cp.text;
+    this.charIndex = 0;
+    this.charStatus = new Array(this.lessonText.length).fill("pending");
+    this.totalKeystrokes = 0;
+    this.correctHits = 0;
+    this.errorsCount = 0;
+    this.startTime = null;
+    this.discoveredInRun = new Set(
+      (cp.rabbitHoles || []).filter((h) => h.discovered).map((h) => h.id)
+    );
+    if (this.timerInterval) clearInterval(this.timerInterval);
+
+    this.renderTextBuffer();
+    this.updateKeyboardTargetKey();
+  }
+
+  async checkInlineRabbitHoleDiscovery() {
+    if (this.mode !== "bookmarks" || !this.activeBookmark) return;
+    const cp = this.getActiveCheckpoint();
+    if (!cp || !cp.rabbitHoles) return;
+
+    for (const rh of cp.rabbitHoles) {
+      if (rh.discovered || this.discoveredInRun.has(rh.id)) continue;
+      if (rh.anchorStart >= 0 && this.charIndex >= rh.anchorEnd) {
+        this.discoveredInRun.add(rh.id);
+        rh.discovered = true;
+        this.sound.playDiscoveryChime();
+        this.highlightDiscoveredAnchor(rh);
+        this.renderRabbitHolesDeck(cp);
+
+        try {
+          const res = await fetch(`/api/bookmarks/${encodeURIComponent(this.activeBookmark.id)}/rabbithole/discover`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              checkpointIndex: this.activeBookmark.activeCheckpoint,
+              rabbitHoleId: rh.id,
+            }),
+          });
+          if (res.ok) {
+            const data = await res.json();
+            if (data.state) this.updateStateView(data.state);
+          }
+        } catch (_) {}
+      }
+    }
+  }
+
+  highlightDiscoveredAnchor(rh) {
+    for (let idx = rh.anchorStart; idx < rh.anchorEnd; idx++) {
+      const span = document.getElementById(`char-${idx}`);
+      if (span) span.classList.add("rabbit-discovered");
+    }
+  }
+
+  // ==================== PRACTICE MODE ====================
 
   async loadNewLesson() {
     try {
@@ -358,13 +894,14 @@ class KeybrApp {
       this.renderTextBuffer();
       this.renderKeysStrip();
       this.updateKeyboardTargetKey();
-      this.focusInput();
+      if (this.mode === "practice") this.focusInput();
     } catch (err) {
       console.error("Failed to load new lesson:", err);
     }
   }
 
-  resetLesson() {
+  resetCurrentTyping() {
+    if (!this.lessonText) return;
     this.charIndex = 0;
     this.charStatus = new Array(this.lessonText.length).fill("pending");
     this.totalKeystrokes = 0;
@@ -372,6 +909,7 @@ class KeybrApp {
     this.errorsCount = 0;
     this.startTime = null;
     if (this.timerInterval) clearInterval(this.timerInterval);
+    this.checkpointBanner.classList.add("hidden");
     this.renderTextBuffer();
     this.updateKeyboardTargetKey();
     this.focusInput();
@@ -380,10 +918,10 @@ class KeybrApp {
 
   renderKeysStrip() {
     this.keysStrip.innerHTML = "";
-    this.allKeys.forEach(k => {
+    this.allKeys.forEach((k) => {
       const span = document.createElement("span");
       const isUnlocked = this.unlockedKeys.includes(k);
-      const isCurrent = (k === this.targetKey);
+      const isCurrent = k === this.targetKey;
 
       let cls = "key-badge ";
       if (isCurrent) cls += "current";
@@ -398,6 +936,20 @@ class KeybrApp {
 
   renderTextBuffer() {
     this.textBuffer.innerHTML = "";
+    if (!this.lessonText) return;
+
+    const activeCP = this.mode === "bookmarks" ? this.getActiveCheckpoint() : null;
+    const holes = (activeCP && activeCP.rabbitHoles) ? activeCP.rabbitHoles : [];
+
+    const findAnchorHole = (idx) => {
+      for (const h of holes) {
+        if (h.anchorStart >= 0 && idx >= h.anchorStart && idx < h.anchorEnd) {
+          return h;
+        }
+      }
+      return null;
+    };
+
     const words = this.lessonText.split(" ");
     let globalIdx = 0;
 
@@ -412,6 +964,12 @@ class KeybrApp {
         span.id = `char-${globalIdx}`;
         span.textContent = char;
 
+        const hole = findAnchorHole(globalIdx);
+        if (hole) {
+          span.classList.add("rabbit-anchor");
+          if (hole.discovered) span.classList.add("rabbit-discovered");
+        }
+
         if (globalIdx < this.charIndex) {
           span.classList.add(this.charStatus[globalIdx] === "hit" ? "hit" : "miss");
         } else if (globalIdx === this.charIndex) {
@@ -421,7 +979,6 @@ class KeybrApp {
         globalIdx++;
       }
 
-      // Space delimiter
       if (wIdx < words.length - 1) {
         const spaceSpan = document.createElement("span");
         spaceSpan.className = "char-span special-space";
@@ -442,8 +999,7 @@ class KeybrApp {
   }
 
   updateKeyboardTargetKey() {
-    // Clear previous target highlights
-    document.querySelectorAll(".svg-key.target").forEach(el => el.classList.remove("target"));
+    document.querySelectorAll(".svg-key.target").forEach((el) => el.classList.remove("target"));
 
     if (this.charIndex < this.lessonText.length) {
       const nextChar = this.lessonText[this.charIndex];
@@ -456,15 +1012,21 @@ class KeybrApp {
   }
 
   handleKeyDown(e) {
-    // Ignore meta/ctrl shortcuts (except our custom resets)
+    if (!this.lessonText) return;
+
     if (e.ctrlKey && e.key === "ArrowLeft") {
       e.preventDefault();
-      this.resetLesson();
+      this.resetCurrentTyping();
       return;
     }
     if (e.ctrlKey && e.key === "ArrowRight") {
       e.preventDefault();
-      this.loadNewLesson();
+      if (this.mode === "bookmarks" && this.activeBookmark) {
+        const next = (this.activeBookmark.activeCheckpoint + 1) % this.activeBookmark.checkpoints.length;
+        this.selectCheckpoint(next);
+      } else {
+        this.loadNewLesson();
+      }
       return;
     }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -473,11 +1035,9 @@ class KeybrApp {
       return;
     }
 
-    // Ignore non-printable keys (Shift, CapsLock, Alt, etc.)
     if (e.key.length !== 1 && e.key !== "Backspace") return;
     e.preventDefault();
 
-    // Start timer on first keystroke
     if (!this.startTime) {
       this.startTime = Date.now();
       this.timerInterval = setInterval(() => this.updateLiveMetrics(), 200);
@@ -486,7 +1046,6 @@ class KeybrApp {
     const expectedChar = this.lessonText[this.charIndex];
     const typedChar = e.key;
 
-    // Visual depression on keyboard
     const pressedKeyEl = document.getElementById(`key-${e.code}`);
     if (pressedKeyEl) {
       pressedKeyEl.classList.add("depressed");
@@ -496,7 +1055,6 @@ class KeybrApp {
     this.totalKeystrokes++;
 
     if (typedChar === expectedChar) {
-      // Correct keystroke
       this.sound.playKeyClick(false);
       this.correctHits++;
       this.charStatus[this.charIndex] = "hit";
@@ -508,21 +1066,23 @@ class KeybrApp {
       }
 
       this.charIndex++;
+      this.checkInlineRabbitHoleDiscovery();
 
-      // Advance cursor
       if (this.charIndex < this.lessonText.length) {
         const nextSpan = document.getElementById(`char-${this.charIndex}`);
         if (nextSpan) nextSpan.classList.add("cursor");
         this.updateKeyboardTargetKey();
       } else {
-        // Lesson Complete!
-        this.finishLesson();
+        if (this.mode === "bookmarks" && this.activeBookmark) {
+          this.finishCheckpoint();
+        } else {
+          this.finishLesson();
+        }
         return;
       }
 
       this.sendKeystrokeTelemetry(expectedChar, true);
     } else {
-      // Mistake! Keybr strict behavior: flash error, stay on current char
       this.sound.playKeyClick(true);
       this.errorsCount++;
       this.charStatus[this.charIndex] = "miss";
@@ -545,8 +1105,8 @@ class KeybrApp {
     if (!this.startTime) return;
     const elapsedMinutes = (Date.now() - this.startTime) / 60000.0;
     const words = this.correctHits / 5.0;
-    const wpm = elapsedMinutes > 0 ? (words / elapsedMinutes) : 0.0;
-    const accuracy = this.totalKeystrokes > 0 ? ((this.correctHits / this.totalKeystrokes) * 100) : 100;
+    const wpm = elapsedMinutes > 0 ? words / elapsedMinutes : 0.0;
+    const accuracy = this.totalKeystrokes > 0 ? (this.correctHits / this.totalKeystrokes) * 100 : 100;
 
     this.metricSpeed.textContent = `${wpm.toFixed(1)}wpm`;
     this.metricAccuracy.textContent = `${Math.round(accuracy)}%`;
@@ -557,15 +1117,70 @@ class KeybrApp {
       const res = await fetch("/api/keystroke", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ key, hit })
+        body: JSON.stringify({ key, hit }),
       });
       if (res.ok) {
         const data = await res.json();
         this.accuracyStreakText.textContent = data.accuracyStreak > 0
           ? `Streak: ${data.accuracyStreak} keys without error.`
           : "No accuracy streaks.";
+        if (data.comboMultiplier) {
+          this.hudCombo.textContent = `x${data.comboMultiplier}`;
+          this.hudCombo.classList.toggle("hot", data.comboMultiplier >= 2);
+        }
       }
     } catch (_) {}
+  }
+
+  async finishCheckpoint() {
+    if (this.timerInterval) clearInterval(this.timerInterval);
+    this.sound.playCheckpointCleared();
+
+    const durationSecs = Math.max(0.5, (Date.now() - this.startTime) / 1000.0);
+    const elapsedMinutes = durationSecs / 60.0;
+    const words = this.correctHits / 5.0;
+    const wpm = elapsedMinutes > 0 ? words / elapsedMinutes : 0.0;
+    const accuracy = this.totalKeystrokes > 0 ? (this.correctHits / this.totalKeystrokes) * 100 : 100;
+
+    try {
+      const res = await fetch(`/api/bookmarks/${encodeURIComponent(this.activeBookmark.id)}/checkpoint/complete`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          index: this.activeBookmark.activeCheckpoint,
+          speedWpm: parseFloat(wpm.toFixed(1)),
+          accuracy: parseFloat(accuracy.toFixed(1)),
+          errors: this.errorsCount,
+          durationSecs,
+        }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        this.activeBookmark = data.bookmark;
+        this.breadcrumbs = data.breadcrumbs || this.breadcrumbs;
+        if (data.state) {
+          this.bookmarks = data.state.bookmarks || this.bookmarks;
+          this.updateStateView(data.state);
+        }
+        this.renderBookmarkList();
+        this.renderQuestHud();
+
+        // Show Gamelogy Checkpoint Cleared Banner
+        const sum = data.summary;
+        this.bannerStars.textContent = "★".repeat(sum.stars) + "☆".repeat(3 - sum.stars);
+        this.bannerHeading.textContent = sum.questCompleted
+          ? `Quest Complete! "${this.activeBookmark.title}"`
+          : `Checkpoint Cleared: ${sum.checkpointTitle}`;
+        this.bannerXp.textContent = `+${sum.xpEarned} XP (x${sum.comboMultiplier} Combo)`;
+        this.bannerBadges.innerHTML = (sum.newlyUnlockedBadges || [])
+          .map((b) => `<span class="badge-chip">${b.icon} ${this.escapeHTML(b.name)}</span>`)
+          .join("");
+        this.btnBannerNext.textContent = sum.questCompleted ? "Replay Stage" : "Next Checkpoint →";
+        this.checkpointBanner.classList.remove("hidden");
+      }
+    } catch (err) {
+      console.error("Failed to complete checkpoint:", err);
+    }
   }
 
   async finishLesson() {
@@ -573,38 +1188,52 @@ class KeybrApp {
     const durationSecs = (Date.now() - this.startTime) / 1000.0;
     const elapsedMinutes = durationSecs / 60.0;
     const words = this.correctHits / 5.0;
-    const wpm = elapsedMinutes > 0 ? (words / elapsedMinutes) : 0.0;
-    const accuracy = this.totalKeystrokes > 0 ? ((this.correctHits / this.totalKeystrokes) * 100) : 100;
+    const wpm = elapsedMinutes > 0 ? words / elapsedMinutes : 0.0;
+    const accuracy = this.totalKeystrokes > 0 ? (this.correctHits / this.totalKeystrokes) * 100 : 100;
     const score = Math.max(0, Math.round(wpm * (accuracy / 100) * 8));
 
     const payload = {
       speedWpm: parseFloat(wpm.toFixed(1)),
       accuracy: parseFloat(accuracy.toFixed(1)),
-      score: score,
+      score,
       errors: this.errorsCount,
       totalKeys: this.totalKeystrokes,
-      durationSecs: durationSecs,
+      durationSecs,
     };
 
     try {
       const res = await fetch("/api/lesson/complete", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload)
+        body: JSON.stringify(payload),
       });
       if (res.ok) {
         const data = await res.json();
         this.updateStateView(data.state);
         if (data.unlockedNewKey) {
-          alert(`🎉 Congratulations! You have calibrated '${this.targetKey}' and unlocked '${data.state.CurrentKey}'!`);
+          alert(`Congratulations! You calibrated '${this.targetKey}' and unlocked '${data.state.currentKey}'!`);
         }
       }
     } catch (err) {
       console.error("Failed to complete lesson:", err);
     }
 
-    // Auto-advance to next lesson after a brief pause
     setTimeout(() => this.loadNewLesson(), 600);
+  }
+
+  renderGamelogyHud(g) {
+    if (!g) return;
+    this.hudLevel.textContent = `Lvl ${g.level || 1}`;
+    this.hudRank.textContent = g.rankTitle || "Novice Scribe";
+    this.hudXpFill.style.width = `${Math.min(100, g.levelProgress || 0)}%`;
+    this.hudXpText.textContent = `${g.xp || 0} XP`;
+    const combo = g.comboMultiplier || 1;
+    this.hudCombo.textContent = `x${combo}`;
+    this.hudCombo.classList.toggle("hot", combo >= 2);
+
+    this.badgesStrip.innerHTML = (g.badges || [])
+      .map((b) => `<span class="badge-chip" data-testid="badge-chip" title="${this.escapeAttr(b.description)}">${b.icon} ${this.escapeHTML(b.name)}</span>`)
+      .join("");
   }
 
   updateStateView(state) {
@@ -628,10 +1257,24 @@ class KeybrApp {
     const goalPercent = Math.min(100, Math.round(state.dailyGoalProgress || 0));
     this.dailyGoalFill.style.width = `${goalPercent}%`;
     this.dailyGoalText.textContent = `${goalPercent}% / ${state.dailyGoalMinutes || 30} minutes`;
+
+    if (state.gamelogy) {
+      this.renderGamelogyHud(state.gamelogy);
+    }
+  }
+
+  escapeHTML(str) {
+    return String(str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+  }
+
+  escapeAttr(str) {
+    return this.escapeHTML(str).replace(/"/g, "&quot;");
   }
 }
 
-// Bootstrap Application on DOM Ready
 document.addEventListener("DOMContentLoaded", () => {
   window.kaiboard = new KeybrApp();
 });

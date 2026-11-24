@@ -10,17 +10,18 @@
   <link href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;500;600;700&family=Ubuntu+Mono:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
 </head>
 <body>
-  <!-- Top App Navigation (inspired by real-time-design + Keybr) -->
+  <!-- Top App Navigation -->
   <header class="app-header">
     <div class="header-left">
       <div class="brand">
         <span class="brand-icon">⌨</span>
         <span class="brand-title">keybr</span>
-        <span class="brand-subtitle">touch typing</span>
+        <span class="brand-subtitle">kaiboard</span>
       </div>
-      <div class="header-nav-links">
-        <button type="button" class="nav-tab active">Practice</button>
-      </div>
+      <nav class="header-nav-links" aria-label="Primary modes">
+        <button type="button" class="nav-tab active" id="tabPractice" data-testid="tab-practice">Practice</button>
+        <button type="button" class="nav-tab" id="tabBookmarks" data-testid="tab-bookmarks">Bookmarks</button>
+      </nav>
     </div>
 
     <div class="header-center">
@@ -28,6 +29,17 @@
       <div class="status-badge" id="sseBadge" data-testid="status-badge" title="Real-Time Go SSE Connection">
         <span class="status-dot" id="sseDot"></span>
         <span id="sseStatus">Connecting...</span>
+      </div>
+
+      <!-- Gamelogy HUD Pill -->
+      <div class="gamelogy-hud" id="gamelogyHud" data-testid="gamelogy-hud" title="Explorer Level, XP &amp; Combo">
+        <span class="hud-level" id="hudLevel" data-testid="hud-level">Lvl 1</span>
+        <span class="hud-rank" id="hudRank" data-testid="hud-rank">Novice Scribe</span>
+        <div class="hud-xp-track">
+          <div class="hud-xp-fill" id="hudXpFill" style="width: 0%;"></div>
+        </div>
+        <span class="hud-xp-text" id="hudXpText" data-testid="hud-xp">0 XP</span>
+        <span class="hud-combo" id="hudCombo" data-testid="hud-combo">x1</span>
       </div>
     </div>
 
@@ -44,9 +56,9 @@
   <!-- Main Practice Viewport -->
   <main class="practice-container">
     <div class="practice-card">
-      
-      <!-- 1. Top Metrics & Letter Progression Panel -->
-      <section class="metrics-panel">
+
+      <!-- 1. Top Metrics & Letter Progression Panel (Practice Mode) -->
+      <section class="metrics-panel" id="practiceMetricsPanel">
         <!-- Row 1: Real-time Lesson Metrics -->
         <div class="metrics-row">
           <span class="panel-label">Metrics:</span>
@@ -70,15 +82,13 @@
         </div>
 
         <!-- Row 2: All Keys Progression Strip -->
-        <div class="metrics-row">
+        <div class="metrics-row" id="practiceOnlyRowKeys">
           <span class="panel-label">All keys:</span>
-          <div class="keys-strip" id="keysStrip" data-testid="keys-strip">
-            <!-- Populated dynamically: E, N, I, A, R, L, T, O, S, U, D, Y, C, G, H, P, M, K, B, W, F, Z, V, X, Q, J -->
-          </div>
+          <div class="keys-strip" id="keysStrip" data-testid="keys-strip"></div>
         </div>
 
         <!-- Row 3: Current Target Key & Calibration Status -->
-        <div class="metrics-row">
+        <div class="metrics-row" id="practiceOnlyRowCurrent">
           <span class="panel-label">Current key:</span>
           <div class="current-key-wrapper">
             <span class="current-key-badge" id="currentKeyBadge" data-testid="current-key-badge">E</span>
@@ -106,6 +116,66 @@
         </div>
       </section>
 
+      <!-- 1b. Bookmark Quests, Checkpoints & Rabbit Holes Panel (Bookmarks Mode) -->
+      <section class="bookmarks-panel hidden" id="bookmarksPanel" data-testid="bookmarks-panel">
+        <!-- Scrape URL Bar -->
+        <form class="bookmark-ingest-bar" id="bookmarkForm" data-testid="bookmark-form">
+          <input
+            type="url"
+            class="bookmark-url-input"
+            id="bookmarkUrlInput"
+            data-testid="bookmark-url-input"
+            placeholder="Paste an article URL to scrape into typable checkpoints..."
+            required
+          />
+          <button type="submit" class="btn-quest-primary" id="bookmarkScrapeBtn" data-testid="bookmark-scrape-btn">
+            Scrape Quest
+          </button>
+          <button type="button" class="btn-quest-example" id="bookmarkExampleBtn" data-testid="bookmark-example-btn" title="Load example: Stop Making TUIs">
+            Example: Stop Making TUIs
+          </button>
+        </form>
+        <div class="bookmark-status" id="bookmarkStatus" data-testid="bookmark-status" aria-live="polite"></div>
+
+        <!-- Saved Bookmarks Library -->
+        <div class="bookmark-list" id="bookmarkList" data-testid="bookmark-list"></div>
+
+        <!-- Active Quest HUD: Breadcrumbs + Checkpoint Stage Map -->
+        <div class="quest-hud hidden" id="questHud" data-testid="quest-hud">
+          <!-- Rabbit Hole Depth Breadcrumbs -->
+          <div class="rabbithole-breadcrumbs" id="rabbitHoleBreadcrumbs" data-testid="rabbithole-breadcrumbs"></div>
+
+          <!-- Active Checkpoint Header & Stage Trail -->
+          <div class="checkpoint-header">
+            <div class="checkpoint-meta">
+              <span class="checkpoint-stage-pill" id="checkpointStagePill" data-testid="checkpoint-stage-pill">Checkpoint 1 / 1</span>
+              <h2 class="checkpoint-title" id="checkpointTitle" data-testid="checkpoint-title">Select a bookmark</h2>
+              <span class="checkpoint-xp-pill" id="checkpointXpPill" data-testid="checkpoint-xp-pill">+0 XP</span>
+            </div>
+            <div class="checkpoint-nav-controls">
+              <button type="button" class="btn-stage-nav" id="btnPrevCheckpoint" data-testid="btn-prev-checkpoint" title="Previous Checkpoint">← Prev</button>
+              <button type="button" class="btn-stage-nav" id="btnNextCheckpoint" data-testid="btn-next-checkpoint" title="Next Checkpoint">Next →</button>
+            </div>
+          </div>
+
+          <!-- Checkpoint Bonfire Map -->
+          <div class="checkpoint-map" id="checkpointMap" data-testid="checkpoint-map"></div>
+
+          <!-- Checkpoint Cleared Celebration Banner -->
+          <div class="checkpoint-banner hidden" id="checkpointBanner" data-testid="checkpoint-banner">
+            <div class="banner-main">
+              <span class="banner-stars" id="bannerStars" data-testid="banner-stars">★★★</span>
+              <strong id="bannerHeading">Checkpoint Cleared!</strong>
+              <span class="banner-xp" id="bannerXp" data-testid="banner-xp">+100 XP</span>
+              <span class="banner-badges" id="bannerBadges" data-testid="banner-badges"></span>
+            </div>
+            <button type="button" class="btn-quest-primary btn-sm" id="btnBannerNext" data-testid="btn-banner-next">
+              Continue →
+            </button>
+          </div>
+        </div>
+      </section>
+
       <!-- 2. Interactive Typing Text Area -->
       <section class="typing-section" id="typingSection">
         <!-- Hidden input for 100% reliable keystroke & IME capture -->
@@ -122,18 +192,27 @@
         </div>
 
         <!-- Rendered Text Buffer with Monospace Font & Authentic Keybr Caret -->
-        <div class="text-display-buffer" id="textBuffer" data-testid="text-buffer" dir="ltr">
-          <!-- Populated dynamically with words and spans -->
+        <div class="text-display-buffer" id="textBuffer" data-testid="text-buffer" dir="ltr"></div>
+      </section>
+
+      <!-- 2b. Rabbit Holes Portal Deck & Badges (Bookmarks Mode) -->
+      <section class="rabbithole-deck hidden" id="rabbitHoleDeck" data-testid="rabbithole-deck">
+        <div class="deck-header">
+          <div class="deck-title-group">
+            <span class="deck-icon">🐇</span>
+            <h3 class="deck-title">Rabbit Holes</h3>
+            <span class="deck-subtitle" id="rabbitHoleSummary" data-testid="rabbithole-summary">Sources embedded in this checkpoint</span>
+          </div>
+          <div class="badges-strip" id="badgesStrip" data-testid="badges-strip"></div>
         </div>
+        <div class="rabbithole-grid" id="rabbitHoleGrid" data-testid="rabbithole-grid"></div>
       </section>
 
       <!-- 3. Virtual SVG Touch Keyboard -->
       <section class="keyboard-section" id="keyboardSection" data-testid="keyboard-section">
         <div class="keyboard-container">
           <svg class="keyboard-svg" viewBox="0 0 628 228" id="keyboardSvg" data-testid="keyboard-svg">
-            <!-- Background Frame -->
             <rect class="keyboard-frame" x="0" y="0" width="628" height="228" rx="10" ry="10"></rect>
-            <!-- Keys container (x=14, y=14) -->
             <g id="svgKeysGroup" transform="translate(14, 14)"></g>
           </svg>
         </div>
@@ -152,7 +231,7 @@
               <path d="M12.5,8C9.85,8 7.45,9 5.6,10.6L2,7V16H11L7.38,12.38C8.77,11.22 10.54,10.5 12.5,10.5C16.04,10.5 19.05,12.81 20.1,16L22.47,15.22C21.08,11.03 17.15,8 12.5,8Z"/>
             </svg>
           </button>
-          <button type="button" class="toolbar-btn" id="btnSkip" data-testid="btn-skip" title="Skip to next lesson (Ctrl + Right Arrow)">
+          <button type="button" class="toolbar-btn" id="btnSkip" data-testid="btn-skip" title="Skip to next lesson / checkpoint (Ctrl + Right Arrow)">
             <svg class="tool-icon" viewBox="0 0 24 24">
               <path d="M18.4,10.6C16.55,9 14.15,8 11.5,8C6.85,8 2.92,11.03 1.54,15.22L3.9,16C4.95,12.81 7.95,10.5 11.5,10.5C13.45,10.5 15.23,11.22 16.62,12.38L13,16H22V7L18.4,10.6Z"/>
             </svg>
