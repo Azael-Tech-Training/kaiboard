@@ -58,6 +58,9 @@ type UserState struct {
 	TotalLessonsCompleted int                   `json:"totalLessonsCompleted"`
 	KeyMetrics            map[string]*KeyMetric `json:"keyMetrics"`
 	RecentLessons         []LessonResult        `json:"recentLessons"`
+	Gamelogy              GamelogyProfile       `json:"gamelogy"`
+	Bookmarks             []Bookmark            `json:"bookmarks"`
+	ActiveBookmarkID      string                `json:"activeBookmarkId"`
 }
 
 // Store provides thread-safe access to persistent user practice state.
@@ -122,6 +125,9 @@ func defaultState() UserState {
 		TotalLessonsCompleted: 0,
 		KeyMetrics:            metrics,
 		RecentLessons:         make([]LessonResult, 0),
+		Gamelogy:              defaultGamelogyProfile(),
+		Bookmarks:             make([]Bookmark, 0),
+		ActiveBookmarkID:      "",
 	}
 }
 
@@ -155,6 +161,7 @@ func (s *Store) RecordKeystroke(key string, hit bool) UserState {
 		s.state.AccuracyStreak = 0
 	}
 
+	s.state.Gamelogy.ComboMultiplier = comboForStreak(s.state.AccuracyStreak)
 	return s.state
 }
 
@@ -260,6 +267,7 @@ func (s *Store) ResetCurrentLesson() UserState {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.state.AccuracyStreak = 0
+	s.state.Gamelogy.ComboMultiplier = 1
 	return s.state
 }
 
@@ -272,7 +280,6 @@ func (s *Store) ResetAll() UserState {
 	return s.state
 }
 
-
 func (s *Store) recalculateDeltasLocked() {
 	s.state.SpeedDelta = s.state.LastSpeed - s.state.AvgSpeed
 	s.state.AccuracyDelta = s.state.LastAccuracy - s.state.AvgAccuracy
@@ -284,7 +291,18 @@ func (s *Store) load() error {
 	if err != nil {
 		return err
 	}
-	return json.Unmarshal(data, &s.state)
+	if err := json.Unmarshal(data, &s.state); err != nil {
+		return err
+	}
+	if s.state.Bookmarks == nil {
+		s.state.Bookmarks = make([]Bookmark, 0)
+	}
+	if s.state.Gamelogy.Level == 0 {
+		s.state.Gamelogy = defaultGamelogyProfile()
+	} else {
+		recalcGamelogyLocked(&s.state.Gamelogy, s.state.AccuracyStreak)
+	}
+	return nil
 }
 
 func (s *Store) saveLocked() error {
