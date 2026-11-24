@@ -18,19 +18,11 @@ export default defineConfig({
   },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
   webServer: {
-    command: "npm run dev:e2e",
+    command: "./bin/kaiboard -port 3000 -dir ./data/test",
     url: "http://127.0.0.1:3000/health",
     reuseExistingServer: !process.env.CI,
-    timeout: 120_000,
+    timeout: 15_000,
     stdout: "pipe",
-    stderr: "pipe",
-    env: {
-      PORT: "3000",
-      KAIBOARD_ENV: "test",
-      KAIBOARD_DB_PATH: ":memory:",
-      KAIBOARD_SCRAPE_MODE: "fixture",
-      KAIBOARD_TYPING_CHECKPOINT_MS: "250",
-      KAIBOARD_FIXED_NOW: "2026-01-01T00:00:00.000Z"
-    }
+    stderr: "pipe"
   }
 })

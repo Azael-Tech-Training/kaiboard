@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Keybr · Touch Typing Practice &amp; Speed Test — Reverse Engineered</title>
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;500;600;700&family=Ubuntu+Mono:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
+</head>
+<body>
+  <!-- Top App Navigation (inspired by real-time-design + Keybr) -->
+  <header class="app-header">
+    <div class="header-left">
+      <div class="brand">
+        <span class="brand-icon">⌨</span>
+        <span class="brand-title">keybr</span>
+        <span class="brand-subtitle">touch typing</span>
+      </div>
+      <div class="header-nav-links">
+        <button type="button" class="nav-tab active">Practice</button>
+      </div>
+    </div>
+
+    <div class="header-center">
+      <!-- Real-time SSE Live Connection Badge -->
+      <div class="status-badge" id="sseBadge" data-testid="status-badge" title="Real-Time Go SSE Connection">
+        <span class="status-dot" id="sseDot"></span>
+        <span id="sseStatus">Connecting...</span>
+      </div>
+    </div>
+
+    <div class="header-right">
+      <button type="button" class="btn btn-icon" id="soundToggle" data-testid="sound-toggle" title="Toggle Mechanical Keyboard Audio">
+        <span id="soundIcon">🔊</span>
+      </button>
+      <button type="button" class="btn btn-icon" id="themeToggle" data-testid="theme-toggle" title="Toggle Light / Dark Mode">
+        <span id="themeIcon">🌓</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Main Practice Viewport -->
+  <main class="practice-container">
+    <div class="practice-card">
+      
+      <!-- 1. Top Metrics & Letter Progression Panel -->
+      <section class="metrics-panel">
+        <!-- Row 1: Real-time Lesson Metrics -->
+        <div class="metrics-row">
+          <span class="panel-label">Metrics:</span>
+          <div class="metrics-values">
+            <span class="metric-item" title="Typing speed in the last lesson">
+              <span class="metric-name">Speed:</span>
+              <strong class="metric-val" id="metricSpeed" data-testid="metric-speed">0.0wpm</strong>
+              <span class="metric-delta" id="metricSpeedDelta">(0.0wpm)</span>
+            </span>
+            <span class="metric-item" title="Accuracy percentage in the last lesson">
+              <span class="metric-name">Accuracy:</span>
+              <strong class="metric-val" id="metricAccuracy" data-testid="metric-accuracy">0%</strong>
+              <span class="metric-delta" id="metricAccuracyDelta">(0%)</span>
+            </span>
+            <span class="metric-item" title="Score of the last lesson">
+              <span class="metric-name">Score:</span>
+              <strong class="metric-val" id="metricScore" data-testid="metric-score">0</strong>
+              <span class="metric-delta" id="metricScoreDelta">(0)</span>
+            </span>
+          </div>
+        </div>
+
+        <!-- Row 2: All Keys Progression Strip -->
+        <div class="metrics-row">
+          <span class="panel-label">All keys:</span>
+          <div class="keys-strip" id="keysStrip" data-testid="keys-strip">
+            <!-- Populated dynamically: E, N, I, A, R, L, T, O, S, U, D, Y, C, G, H, P, M, K, B, W, F, Z, V, X, Q, J -->
+          </div>
+        </div>
+
+        <!-- Row 3: Current Target Key & Calibration Status -->
+        <div class="metrics-row">
+          <span class="panel-label">Current key:</span>
+          <div class="current-key-wrapper">
+            <span class="current-key-badge" id="currentKeyBadge" data-testid="current-key-badge">E</span>
+            <span class="calibration-status" id="calibrationStatus" data-testid="calibration-status">Not calibrated, need more samples.</span>
+          </div>
+        </div>
+
+        <!-- Row 4: Accuracy Streak -->
+        <div class="metrics-row">
+          <span class="panel-label">Accuracy:</span>
+          <div class="streak-wrapper">
+            <span class="streak-text" id="accuracyStreakText" data-testid="accuracy-streak">No accuracy streaks.</span>
+          </div>
+        </div>
+
+        <!-- Row 5: Daily Goal Progress Bar -->
+        <div class="metrics-row">
+          <span class="panel-label">Daily goal:</span>
+          <div class="daily-goal-wrapper">
+            <div class="daily-goal-track">
+              <div class="daily-goal-fill" id="dailyGoalFill" data-testid="daily-goal-fill" style="width: 0%;"></div>
+            </div>
+            <span class="daily-goal-text" id="dailyGoalText" data-testid="daily-goal-text">0% / 30 minutes</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. Interactive Typing Text Area -->
+      <section class="typing-section" id="typingSection">
+        <!-- Hidden input for 100% reliable keystroke & IME capture -->
+        <div class="hidden-input-box">
+          <textarea id="hiddenInput" data-testid="hidden-input" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off" autofocus></textarea>
+        </div>
+
+        <!-- Focus Lost Overlay / Click to Focus -->
+        <div class="focus-overlay hidden" id="focusOverlay" data-testid="focus-overlay">
+          <div class="focus-prompt">
+            <span class="focus-icon">🖱</span>
+            <span>Click here or press any key to focus</span>
+          </div>
+        </div>
+
+        <!-- Rendered Text Buffer with Monospace Font & Authentic Keybr Caret -->
+        <div class="text-display-buffer" id="textBuffer" data-testid="text-buffer" dir="ltr">
+          <!-- Populated dynamically with words and spans -->
+        </div>
+      </section>
+
+      <!-- 3. Virtual SVG Touch Keyboard -->
+      <section class="keyboard-section" id="keyboardSection" data-testid="keyboard-section">
+        <div class="keyboard-container">
+          <svg class="keyboard-svg" viewBox="0 0 628 228" id="keyboardSvg" data-testid="keyboard-svg">
+            <!-- Background Frame -->
+            <rect class="keyboard-frame" x="0" y="0" width="628" height="228" rx="10" ry="10"></rect>
+            <!-- Keys container (x=14, y=14) -->
+            <g id="svgKeysGroup" transform="translate(14, 14)"></g>
+          </svg>
+        </div>
+      </section>
+
+      <!-- 4. Practice Toolbar Controls -->
+      <footer class="practice-toolbar">
+        <div class="toolbar-left">
+          <button type="button" class="toolbar-btn" id="btnTour" data-testid="btn-tour" title="Show Guided Information">
+            <svg class="tool-icon" viewBox="0 0 24 24">
+              <path d="M11,18H13V16H11V18M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M12,20C7.59,20 4,16.41 4,12C4,7.59 7.59,4 12,4C16.41,4 20,7.59 20,12C20,16.41 16.41,20 12,20M12,6A4,4 0 0,0 8,10H10A2,2 0 0,1 12,8A2,2 0 0,1 14,10C14,12 11,11.75 11,15H13C13,12.75 16,12.5 16,10A4,4 0 0,0 12,6Z"/>
+            </svg>
+          </button>
+          <button type="button" class="toolbar-btn" id="btnReset" data-testid="btn-reset" title="Reset current lesson (Ctrl + Left Arrow)">
+            <svg class="tool-icon" viewBox="0 0 24 24">
+              <path d="M12.5,8C9.85,8 7.45,9 5.6,10.6L2,7V16H11L7.38,12.38C8.77,11.22 10.54,10.5 12.5,10.5C16.04,10.5 19.05,12.81 20.1,16L22.47,15.22C21.08,11.03 17.15,8 12.5,8Z"/>
+            </svg>
+          </button>
+          <button type="button" class="toolbar-btn" id="btnSkip" data-testid="btn-skip" title="Skip to next lesson (Ctrl + Right Arrow)">
+            <svg class="tool-icon" viewBox="0 0 24 24">
+              <path d="M18.4,10.6C16.55,9 14.15,8 11.5,8C6.85,8 2.92,11.03 1.54,15.22L3.9,16C4.95,12.81 7.95,10.5 11.5,10.5C13.45,10.5 15.23,11.22 16.62,12.38L13,16H22V7L18.4,10.6Z"/>
+            </svg>
+          </button>
+          <button type="button" class="toolbar-btn" id="btnToggleKeyboard" data-testid="btn-toggle-keyboard" title="Toggle Virtual Keyboard Visibility">
+            <svg class="tool-icon" viewBox="0 0 24 24">
+              <path d="M19,12H17V15H14V17H19V12M7,9H10V7H5V12H7V9M21,3H3A2,2 0 0,0 1,5V19A2,2 0 0,0 3,21H21A2,2 0 0,0 23,19V5A2,2 0 0,0 21,3M21,19H3V5H21V19Z"/>
+            </svg>
+          </button>
+        </div>
+
+        <div class="toolbar-right">
+          <button type="button" class="btn-settings" id="btnSettings" title="Lesson &amp; Layout Settings">
+            <svg class="tool-icon" viewBox="0 0 24 24">
+              <path d="M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z"/>
+            </svg>
+            <span>SETTINGS...</span>
+          </button>
+        </div>
+      </footer>
+
+    </div>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>
