@@ -23,6 +23,9 @@ export default defineConfig({
     reuseExistingServer: !process.env.CI,
     timeout: 15_000,
     stdout: "pipe",
-    stderr: "pipe"
+    stderr: "pipe",
+    env: {
+      KAIBOARD_SCRAPE_MODE: "fixture"
+    }
   }
 })

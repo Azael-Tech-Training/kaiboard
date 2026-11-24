@@ -41,3 +41,27 @@ Then the html document toggles between `data-theme="light"` and `data-theme="dar
 Given the user is on the final characters of a practice lesson.
 When the user types the remaining characters correctly to complete the text.
 Then a completion request is submitted, user state updates with lesson speed and score, daily goal progress advances, and the next lesson loads automatically.
+
+## qa-sc-201 — Scrape a Bookmark URL into Typable Subtitle Checkpoints
+
+Given the user switches to the Bookmarks tab.
+When the user enters `https://sockpuppet.org/blog/2026/08/20/stop-making-tuis/` (or clicks the Example button) and scrapes it.
+Then the article is scraped into typable ASCII checkpoints organized by subtitles/sections, the Checkpoint Stage Map renders all checkpoint nodes, the first checkpoint text loads into the typing buffer, and inline source links appear in the Rabbit Holes deck.
+
+## qa-sc-202 — Type a Checkpoint, Discover Inline Rabbit Holes & Earn Gamelogy Rewards
+
+Given `Stop Making TUIs` is loaded at Checkpoint 1 containing an inline link (`MDV.app`).
+When the user types the full checkpoint text accurately.
+Then crossing the inline link marks the Rabbit Hole as `Discovered` (+15 XP), completing the checkpoint lights the bonfire node with stars, displays the Checkpoint Cleared banner with XP and combo multiplier, unlocks the `First Bonfire Lit` badge, and updates the Gamelogy HUD.
+
+## qa-sc-203 — Dive Down a Rabbit Hole & Surface via Breadcrumbs
+
+Given Checkpoint 1 of `Stop Making TUIs` shows the `MDV.app` Rabbit Hole card.
+When the user clicks `Dive` on the `MDV.app` Rabbit Hole.
+Then the linked URL is scraped as a Depth 1 child quest, the Explorer XP increases (+50 XP), the `Down the Rabbit Hole` badge unlocks, the breadcrumb trail displays `Depth 0: Stop Making TUIs -> Depth 1: MDV.app`, and clicking the Depth 0 breadcrumb returns to the parent quest.
+
+## qa-sc-204 — Navigate Subtitle Checkpoints via Bonfire Stage Map
+
+Given a multi-checkpoint Bookmark Quest is open.
+When the user clicks Checkpoint 2 (`But First, A Word About CLIs and TUIs`) on the stage map.
+Then the checkpoint title updates to that subtitle, the typing buffer loads that checkpoint's typable text, and the Rabbit Holes deck updates to show links belonging to Checkpoint 2 (`Ratatui`).
