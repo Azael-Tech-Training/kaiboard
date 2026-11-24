@@ -11,6 +11,7 @@ import (
 
 	"kaiboard/internal/generator"
 	"kaiboard/internal/hub"
+	"kaiboard/internal/scraper"
 	"kaiboard/internal/store"
 )
 
@@ -27,9 +28,10 @@ func main() {
 
 	eventHub := hub.New()
 	textGen := generator.New()
+	htmlScraper := scraper.New()
 
 	// 2. Build HTTP ServeMux
-	mux := buildMux(dataStore, eventHub, textGen)
+	mux := buildMux(dataStore, eventHub, textGen, htmlScraper)
 
 	addr := fmt.Sprintf(":%d", *port)
 	printStartupBanner(*port, *dataDir)
@@ -39,7 +41,7 @@ func main() {
 	}
 }
 
-func buildMux(s *store.Store, h *hub.Hub, gen *generator.Generator) *http.ServeMux {
+func buildMux(s *store.Store, h *hub.Hub, gen *generator.Generator, sc *scraper.Scraper) *http.ServeMux {
 	mux := http.NewServeMux()
 
 	// 1. Static Web UI files
@@ -81,7 +83,7 @@ func buildMux(s *store.Store, h *hub.Hub, gen *generator.Generator) *http.ServeM
 		})
 	})
 
-	// 3. REST API Endpoints
+	// 3. Practice Mode REST API Endpoints
 	mux.HandleFunc("GET /api/state", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(s.GetState())
@@ -113,8 +115,9 @@ func buildMux(s *store.Store, h *hub.Hub, gen *generator.Generator) *http.ServeM
 		updatedState := s.RecordKeystroke(req.Key, req.Hit)
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"accuracyStreak": updatedState.AccuracyStreak,
-			"bestStreak":     updatedState.BestStreak,
+			"accuracyStreak":  updatedState.AccuracyStreak,
+			"bestStreak":      updatedState.BestStreak,
+			"comboMultiplier": updatedState.Gamelogy.ComboMultiplier,
 		})
 	})
 
@@ -130,7 +133,6 @@ func buildMux(s *store.Store, h *hub.Hub, gen *generator.Generator) *http.ServeM
 
 		updatedState, unlockedNew := s.CompleteLesson(req)
 
-		// Broadcast update over SSE
 		h.Broadcast("lesson:completed", map[string]any{
 			"result":         req,
 			"state":          updatedState,
@@ -151,13 +153,189 @@ func buildMux(s *store.Store, h *hub.Hub, gen *generator.Generator) *http.ServeM
 		_ = json.NewEncoder(w).Encode(updatedState)
 	})
 
+	// 4. Bookmark Quests, Checkpoints & Rabbit Holes API
+	mux.HandleFunc("GET /api/bookmarks", func(w http.ResponseWriter, r *http.Request) {
+		st := s.GetState()
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"bookmarks":        st.Bookmarks,
+			"activeBookmarkId": st.ActiveBookmarkID,
+			"gamelogy":         st.Gamelogy,
+			"exampleUrl":       scraper.ExampleURL,
+		})
+	})
+
+	mux.HandleFunc("POST /api/bookmarks", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			URL          string `json:"url"`
+			HTML         string `json:"html,omitempty"`
+			ParentID     string `json:"parentId,omitempty"`
+			ParentLabel  string `json:"parentLabel,omitempty"`
+			RabbitHoleID string `json:"rabbitHoleId,omitempty"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSONError(w, http.StatusBadRequest, "invalid JSON payload")
+			return
+		}
+
+		var article *scraper.ScrapedArticle
+		var err error
+
+		if req.HTML != "" {
+			article, err = scraper.ParseHTML(req.URL, req.HTML)
+		} else if os.Getenv("KAIBOARD_SCRAPE_MODE") == "fixture" {
+			if fx, ok := scraper.FixtureHTML(req.URL); ok {
+				article, err = scraper.ParseHTML(req.URL, fx)
+			} else {
+				article, err = sc.FetchAndParse(r.Context(), req.URL)
+			}
+		} else {
+			article, err = sc.FetchAndParse(r.Context(), req.URL)
+		}
+
+		if err != nil {
+			writeJSONError(w, http.StatusBadGateway, err.Error())
+			return
+		}
+
+		bm, updatedState, newBadges := s.SaveBookmark(article, req.ParentID, req.ParentLabel, req.RabbitHoleID)
+		_, breadcrumbs, _ := s.GetBookmark(bm.ID)
+
+		payload := map[string]any{
+			"bookmark":            bm,
+			"breadcrumbs":         breadcrumbs,
+			"state":               updatedState,
+			"newlyUnlockedBadges": newBadges,
+		}
+		h.Broadcast("bookmark:created", payload)
+
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(payload)
+	})
+
+	mux.HandleFunc("GET /api/bookmarks/{id}", func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		bm, breadcrumbs, ok := s.GetBookmark(id)
+		if !ok {
+			writeJSONError(w, http.StatusNotFound, "bookmark not found")
+			return
+		}
+		st := s.GetState()
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"bookmark":    bm,
+			"breadcrumbs": breadcrumbs,
+			"gamelogy":    st.Gamelogy,
+		})
+	})
+
+	mux.HandleFunc("DELETE /api/bookmarks/{id}", func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		if !s.DeleteBookmark(id) {
+			writeJSONError(w, http.StatusNotFound, "bookmark not found")
+			return
+		}
+		st := s.GetState()
+		h.Broadcast("bookmark:deleted", map[string]any{"id": id, "state": st})
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"deleted": id, "state": st})
+	})
+
+	mux.HandleFunc("POST /api/bookmarks/{id}/checkpoint/select", func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		var req struct {
+			Index int `json:"index"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSONError(w, http.StatusBadRequest, "invalid JSON payload")
+			return
+		}
+		bm, err := s.SelectCheckpoint(id, req.Index)
+		if err != nil {
+			writeJSONError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		_, breadcrumbs, _ := s.GetBookmark(bm.ID)
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"bookmark":    bm,
+			"breadcrumbs": breadcrumbs,
+		})
+	})
+
+	mux.HandleFunc("POST /api/bookmarks/{id}/rabbithole/discover", func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		var req struct {
+			CheckpointIndex int    `json:"checkpointIndex"`
+			RabbitHoleID    string `json:"rabbitHoleId"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSONError(w, http.StatusBadRequest, "invalid JSON payload")
+			return
+		}
+		bm, updatedState, newlyDiscovered, err := s.DiscoverRabbitHole(id, req.CheckpointIndex, req.RabbitHoleID)
+		if err != nil {
+			writeJSONError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		payload := map[string]any{
+			"bookmark":        bm,
+			"state":           updatedState,
+			"newlyDiscovered": newlyDiscovered,
+			"rabbitHoleId":    req.RabbitHoleID,
+		}
+		if newlyDiscovered {
+			h.Broadcast("rabbithole:discovered", payload)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(payload)
+	})
+
+	mux.HandleFunc("POST /api/bookmarks/{id}/checkpoint/complete", func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		var req struct {
+			Index        int     `json:"index"`
+			SpeedWPM     float64 `json:"speedWpm"`
+			Accuracy     float64 `json:"accuracy"`
+			Errors       int     `json:"errors"`
+			DurationSecs float64 `json:"durationSecs"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSONError(w, http.StatusBadRequest, "invalid JSON payload")
+			return
+		}
+		summary, bm, updatedState, err := s.CompleteCheckpoint(id, req.Index, req.SpeedWPM, req.Accuracy, req.Errors, req.DurationSecs)
+		if err != nil {
+			writeJSONError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		_, breadcrumbs, _ := s.GetBookmark(bm.ID)
+		payload := map[string]any{
+			"summary":     summary,
+			"bookmark":    bm,
+			"breadcrumbs": breadcrumbs,
+			"state":       updatedState,
+		}
+		h.Broadcast("checkpoint:completed", payload)
+
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(payload)
+	})
+
 	return mux
+}
+
+func writeJSONError(w http.ResponseWriter, status int, msg string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]string{"error": msg})
 }
 
 func printStartupBanner(port int, dataDir string) {
 	banner := `
 ╔═══════════════════════════════════════════════════════════════╗
-║   KAIBOARD — Keybr-Reverse-Engineered Touch Typing Engine    ║
+║   KAIBOARD — Touch Typing + Bookmark Quests & Rabbit Holes   ║
 ║   Real-time Touch Typing Platform · Go + SSE Web Canvas      ║
 ╚═══════════════════════════════════════════════════════════════╝`
 	fmt.Println(banner)
