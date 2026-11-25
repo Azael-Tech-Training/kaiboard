@@ -1302,3 +1302,384 @@ body {
   color: var(--secondary-f2);
   font-style: italic;
 }
+
+/* ==========================================================================
+   Bookmark Library Section & Rich Progress Cards (good-css)
+   ========================================================================== */
+
+.tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 18px;
+  padding-inline: 5px;
+  padding-block: 1px;
+  margin-inline-start: 4px;
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  background-color: color-mix(in oklch, var(--xp-accent) 18%, transparent);
+  color: var(--xp-accent);
+}
+
+.btn-quest-secondary {
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  padding-inline: 14px;
+  padding-block: 8px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in oklch, var(--xp-accent) 45%, var(--primary-d2));
+  background-color: color-mix(in oklch, var(--xp-accent) 12%, var(--primary-l1));
+  color: var(--secondary);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.btn-quest-secondary:focus-visible,
+.filter-chip:focus-visible,
+.btn-card-open:focus-visible,
+.bookmark-card-delete:focus-visible {
+  outline: 2px solid var(--xp-accent);
+  outline-offset: 2px;
+}
+
+.btn-quest-secondary:active,
+.filter-chip:active,
+.btn-card-open:active {
+  transform: translateY(1px);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .btn-quest-secondary:hover {
+    background-color: color-mix(in oklch, var(--xp-accent) 20%, var(--primary-l1));
+  }
+}
+
+.bookmark-library {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 8px;
+  background-color: var(--primary-l1);
+  border: 1px solid var(--primary-d2);
+}
+
+.library-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.library-title-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.library-title {
+  font-size: clamp(0.95rem, 1.4vw, 1.05rem);
+  font-weight: 700;
+  color: var(--secondary);
+}
+
+.library-overview {
+  font-size: 12px;
+  color: var(--secondary-f1);
+  font-variant-numeric: tabular-nums;
+}
+
+.library-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.library-filters {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.filter-chip {
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  padding-inline: 9px;
+  padding-block: 4px;
+  border-radius: 999px;
+  border: 1px solid var(--primary-d2);
+  background-color: var(--primary);
+  color: var(--secondary-f1);
+  cursor: pointer;
+}
+
+.filter-chip.active {
+  border-color: var(--xp-accent);
+  background-color: color-mix(in oklch, var(--xp-accent) 16%, var(--primary));
+  color: var(--secondary);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .filter-chip:hover {
+    background-color: var(--primary-d1);
+    color: var(--secondary);
+  }
+}
+
+/* Aggregate Library Progress Bar */
+.library-overall-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.library-progress-track {
+  flex: 1 1 200px;
+  block-size: 7px;
+  border-radius: 999px;
+  background-color: var(--primary-d2);
+  overflow: clip;
+}
+
+.library-progress-fill {
+  block-size: 100%;
+  border-radius: 999px;
+  background-color: var(--xp-accent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .library-progress-fill,
+  .card-progress-fill {
+    transition: inline-size 0.3s ease-out;
+  }
+}
+
+.library-overall-stats {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--secondary-f1);
+}
+
+/* Bookmark Cards Grid */
+.bookmark-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(290px, 100%), 1fr));
+  gap: 10px;
+}
+
+.bookmark-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 7px;
+  background-color: var(--primary);
+  border: 1px solid var(--primary-d2);
+}
+
+.bookmark-card.active {
+  border-color: var(--xp-accent);
+  background-color: color-mix(in oklch, var(--xp-accent) 8%, var(--primary));
+}
+
+.bookmark-card.completed {
+  border-color: color-mix(in oklch, var(--success) 60%, var(--primary-d2));
+}
+
+.bookmark-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.bookmark-card-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.bookmark-status-pill {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+  padding-inline: 6px;
+  padding-block: 2px;
+  border-radius: 4px;
+  background-color: var(--primary-d1);
+  color: var(--secondary-f2);
+}
+
+.bookmark-status-pill.in-progress {
+  background-color: color-mix(in oklch, var(--bonfire-amber) 18%, transparent);
+  color: var(--bonfire-amber);
+}
+
+.bookmark-status-pill.completed {
+  background-color: color-mix(in oklch, var(--success) 18%, transparent);
+  color: var(--success);
+}
+
+.bookmark-card-delete {
+  background: transparent;
+  border: none;
+  color: var(--secondary-f2);
+  cursor: pointer;
+  font-size: 15px;
+  line-height: 1;
+  padding: 2px 5px;
+  border-radius: 4px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .bookmark-card-delete:hover {
+    color: var(--error);
+    background-color: color-mix(in oklch, var(--error) 12%, transparent);
+  }
+}
+
+.bookmark-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-inline-size: 0;
+}
+
+.bookmark-card-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--secondary);
+  overflow: clip;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bookmark-card-url {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--secondary-f2);
+  text-decoration: none;
+  overflow: clip;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .bookmark-card-url:hover {
+    color: var(--xp-accent);
+    text-decoration: underline;
+  }
+}
+
+.bookmark-card-lineage {
+  font-size: 11px;
+  color: var(--portal-violet);
+}
+
+.card-progress-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.card-progress-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--secondary-f1);
+}
+
+.card-progress-track {
+  inline-size: 100%;
+  block-size: 6px;
+  border-radius: 999px;
+  background-color: var(--primary-d2);
+  overflow: clip;
+}
+
+.card-progress-fill {
+  block-size: 100%;
+  border-radius: 999px;
+  background-color: var(--xp-accent);
+}
+
+.bookmark-card.completed .card-progress-fill {
+  background-color: var(--success);
+}
+
+.bookmark-card-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-block-start: 4px;
+  border-block-start: 1px solid var(--primary-d1);
+}
+
+.bookmark-card-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--secondary-f1);
+}
+
+.bookmark-card-stars {
+  color: var(--star-gold);
+  font-weight: 700;
+}
+
+.btn-card-open {
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  padding-inline: 10px;
+  padding-block: 5px;
+  border-radius: 5px;
+  border: 1px solid var(--primary-d2);
+  background-color: var(--primary-l1);
+  color: var(--secondary);
+  cursor: pointer;
+}
+
+.bookmark-card.active .btn-card-open {
+  background-color: var(--accent);
+  border-color: var(--accent);
+  color: oklch(0.98 none 0);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .btn-card-open:hover {
+    border-color: var(--xp-accent);
+  }
+}
+
+.library-empty-state {
+  grid-column: 1 / -1;
+  font-size: 12px;
+  color: var(--secondary-f2);
+  font-style: italic;
+  padding-block: 4px;
+}

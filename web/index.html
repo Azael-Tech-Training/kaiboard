@@ -20,7 +20,9 @@
       </div>
       <nav class="header-nav-links" aria-label="Primary modes">
         <button type="button" class="nav-tab active" id="tabPractice" data-testid="tab-practice">Practice</button>
-        <button type="button" class="nav-tab" id="tabBookmarks" data-testid="tab-bookmarks">Bookmarks</button>
+        <button type="button" class="nav-tab" id="tabBookmarks" data-testid="tab-bookmarks">
+          Bookmarks <span class="tab-count hidden" id="tabBookmarksCount" data-testid="tab-bookmarks-count">0</span>
+        </button>
       </nav>
     </div>
 
@@ -116,20 +118,23 @@
         </div>
       </section>
 
-      <!-- 1b. Bookmark Quests, Checkpoints & Rabbit Holes Panel (Bookmarks Mode) -->
+      <!-- 1b. Bookmark Library, Quests, Checkpoints & Rabbit Holes Panel (Bookmarks Mode) -->
       <section class="bookmarks-panel hidden" id="bookmarksPanel" data-testid="bookmarks-panel">
-        <!-- Scrape URL Bar -->
+        <!-- Scrape / Add URL Bar -->
         <form class="bookmark-ingest-bar" id="bookmarkForm" data-testid="bookmark-form">
           <input
             type="url"
             class="bookmark-url-input"
             id="bookmarkUrlInput"
             data-testid="bookmark-url-input"
-            placeholder="Paste an article URL to scrape into typable checkpoints..."
+            placeholder="Paste an article URL to add to your bookmarks..."
             required
           />
           <button type="submit" class="btn-quest-primary" id="bookmarkScrapeBtn" data-testid="bookmark-scrape-btn">
-            Scrape Quest
+            Add &amp; Start
+          </button>
+          <button type="button" class="btn-quest-secondary" id="bookmarkQueueBtn" data-testid="bookmark-queue-btn" title="Save link to your bookmark library without switching away">
+            + Add to Queue
           </button>
           <button type="button" class="btn-quest-example" id="bookmarkExampleBtn" data-testid="bookmark-example-btn" title="Load example: Stop Making TUIs">
             Example: Stop Making TUIs
@@ -137,8 +142,37 @@
         </form>
         <div class="bookmark-status" id="bookmarkStatus" data-testid="bookmark-status" aria-live="polite"></div>
 
-        <!-- Saved Bookmarks Library -->
-        <div class="bookmark-list" id="bookmarkList" data-testid="bookmark-list"></div>
+        <!-- Bookmark Library Section: All Saved Links & Overall Progress -->
+        <div class="bookmark-library" id="bookmarkLibrary" data-testid="bookmark-library">
+          <div class="library-header">
+            <div class="library-title-group">
+              <h2 class="library-title">Bookmark Library</h2>
+              <span class="library-overview" id="bookmarksOverview" data-testid="bookmarks-overview">0 links saved</span>
+            </div>
+            <div class="library-controls">
+              <div class="library-filters" id="bookmarkFilters" data-testid="bookmark-filters" role="group" aria-label="Filter bookmarks">
+                <button type="button" class="filter-chip active" data-filter="all" data-testid="filter-all">All</button>
+                <button type="button" class="filter-chip" data-filter="in_progress" data-testid="filter-in-progress">In Progress</button>
+                <button type="button" class="filter-chip" data-filter="completed" data-testid="filter-completed">Completed</button>
+                <button type="button" class="filter-chip" data-filter="rabbit_holes" data-testid="filter-rabbit-holes">Rabbit Holes</button>
+              </div>
+              <button type="button" class="btn-stage-nav" id="btnToggleLibrary" data-testid="toggle-library-btn">
+                Hide List
+              </button>
+            </div>
+          </div>
+
+          <!-- Overall Aggregate Progress Bar -->
+          <div class="library-overall-bar hidden" id="libraryOverallBar" data-testid="library-overall-bar">
+            <div class="library-progress-track">
+              <div class="library-progress-fill" id="libraryOverallFill" style="inline-size: 0%;"></div>
+            </div>
+            <span class="library-overall-stats" id="libraryOverallStats" data-testid="library-overall-stats"></span>
+          </div>
+
+          <!-- All Bookmark Link Cards -->
+          <div class="bookmark-list" id="bookmarkList" data-testid="bookmark-list"></div>
+        </div>
 
         <!-- Active Quest HUD: Breadcrumbs + Checkpoint Stage Map -->
         <div class="quest-hud hidden" id="questHud" data-testid="quest-hud">

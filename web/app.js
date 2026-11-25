@@ -189,6 +189,8 @@ class KeybrApp {
     this.activeBookmark = null;
     this.breadcrumbs = [];
     this.discoveredInRun = new Set();
+    this.bookmarkFilter = "all";
+    this.libraryCollapsed = false;
 
     // Shared Typing Engine state
     this.charIndex = 0;
@@ -203,6 +205,7 @@ class KeybrApp {
     // DOM Elements — Header & Modes
     this.tabPractice = document.getElementById("tabPractice");
     this.tabBookmarks = document.getElementById("tabBookmarks");
+    this.tabBookmarksCount = document.getElementById("tabBookmarksCount");
     this.practiceOnlyRowKeys = document.getElementById("practiceOnlyRowKeys");
     this.practiceOnlyRowCurrent = document.getElementById("practiceOnlyRowCurrent");
     this.bookmarksPanel = document.getElementById("bookmarksPanel");
@@ -216,12 +219,19 @@ class KeybrApp {
     this.hudCombo = document.getElementById("hudCombo");
     this.badgesStrip = document.getElementById("badgesStrip");
 
-    // DOM Elements — Bookmarks, Checkpoints & Rabbit Holes
+    // DOM Elements — Bookmarks, Library, Checkpoints & Rabbit Holes
     this.bookmarkForm = document.getElementById("bookmarkForm");
     this.bookmarkUrlInput = document.getElementById("bookmarkUrlInput");
     this.bookmarkScrapeBtn = document.getElementById("bookmarkScrapeBtn");
+    this.bookmarkQueueBtn = document.getElementById("bookmarkQueueBtn");
     this.bookmarkExampleBtn = document.getElementById("bookmarkExampleBtn");
     this.bookmarkStatus = document.getElementById("bookmarkStatus");
+    this.bookmarksOverview = document.getElementById("bookmarksOverview");
+    this.bookmarkFilters = document.getElementById("bookmarkFilters");
+    this.btnToggleLibrary = document.getElementById("btnToggleLibrary");
+    this.libraryOverallBar = document.getElementById("libraryOverallBar");
+    this.libraryOverallFill = document.getElementById("libraryOverallFill");
+    this.libraryOverallStats = document.getElementById("libraryOverallStats");
     this.bookmarkList = document.getElementById("bookmarkList");
     this.questHud = document.getElementById("questHud");
     this.rabbitHoleBreadcrumbs = document.getElementById("rabbitHoleBreadcrumbs");
@@ -265,12 +275,57 @@ class KeybrApp {
   }
 
   async init() {
+    this.restorePreferences();
     this.renderSvgKeyboard();
     this.setupEventListeners();
     this.connectSSE();
     await this.fetchState();
-    await this.loadNewLesson();
-    this.focusInput();
+
+    const savedMode = this.readPref("kaiboard.mode");
+    if (savedMode === "bookmarks") {
+      await this.switchMode("bookmarks");
+    } else {
+      await this.loadNewLesson();
+      this.focusInput();
+    }
+  }
+
+  readPref(key) {
+    try {
+      return window.localStorage.getItem(key);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  writePref(key, value) {
+    try {
+      window.localStorage.setItem(key, value);
+    } catch (_) {}
+  }
+
+  restorePreferences() {
+    const savedTheme = this.readPref("kaiboard.theme");
+    if (savedTheme === "dark" || savedTheme === "light") {
+      document.documentElement.setAttribute("data-theme", savedTheme);
+    }
+    const savedSound = this.readPref("kaiboard.sound");
+    if (savedSound === "off") {
+      this.sound.enabled = false;
+      const soundIcon = document.getElementById("soundIcon");
+      if (soundIcon) soundIcon.textContent = "🔇";
+    }
+    const savedCollapsed = this.readPref("kaiboard.libraryCollapsed");
+    if (savedCollapsed === "1") {
+      this.libraryCollapsed = true;
+      this.applyLibraryCollapsedState();
+    }
+  }
+
+  applyLibraryCollapsedState() {
+    this.bookmarkList.classList.toggle("hidden", this.libraryCollapsed);
+    this.bookmarkFilters.classList.toggle("hidden", this.libraryCollapsed);
+    this.btnToggleLibrary.textContent = this.libraryCollapsed ? "Show List" : "Hide List";
   }
 
   // Render Scalable SVG Virtual Keyboard
@@ -331,17 +386,43 @@ class KeybrApp {
     this.tabPractice.addEventListener("click", () => this.switchMode("practice"));
     this.tabBookmarks.addEventListener("click", () => this.switchMode("bookmarks"));
 
-    // Bookmark ingestion
+    // Bookmark ingestion (Add & Start vs Add to Queue)
     this.bookmarkForm.addEventListener("submit", async (e) => {
       e.preventDefault();
       const url = this.bookmarkUrlInput.value.trim();
       if (!url) return;
-      await this.scrapeBookmark(url);
+      await this.scrapeBookmark(url, { queueOnly: false });
+    });
+
+    this.bookmarkQueueBtn.addEventListener("click", async () => {
+      const url = this.bookmarkUrlInput.value.trim();
+      if (!url) {
+        this.bookmarkUrlInput.focus();
+        return;
+      }
+      await this.scrapeBookmark(url, { queueOnly: true });
     });
 
     this.bookmarkExampleBtn.addEventListener("click", async () => {
       this.bookmarkUrlInput.value = EXAMPLE_URL;
-      await this.scrapeBookmark(EXAMPLE_URL);
+      await this.scrapeBookmark(EXAMPLE_URL, { queueOnly: false });
+    });
+
+    // Bookmark Library filters & collapse toggle
+    this.bookmarkFilters.addEventListener("click", (e) => {
+      const btn = e.target.closest(".filter-chip");
+      if (!btn) return;
+      this.bookmarkFilter = btn.getAttribute("data-filter") || "all";
+      this.bookmarkFilters.querySelectorAll(".filter-chip").forEach((chip) => {
+        chip.classList.toggle("active", chip === btn);
+      });
+      this.renderBookmarkList();
+    });
+
+    this.btnToggleLibrary.addEventListener("click", () => {
+      this.libraryCollapsed = !this.libraryCollapsed;
+      this.writePref("kaiboard.libraryCollapsed", this.libraryCollapsed ? "1" : "0");
+      this.applyLibraryCollapsedState();
     });
 
     this.btnPrevCheckpoint.addEventListener("click", () => {
@@ -414,6 +495,7 @@ class KeybrApp {
     soundBtn.addEventListener("click", () => {
       this.sound.enabled = !this.sound.enabled;
       soundIcon.textContent = this.sound.enabled ? "🔊" : "🔇";
+      this.writePref("kaiboard.sound", this.sound.enabled ? "on" : "off");
     });
 
     const themeBtn = document.getElementById("themeToggle");
@@ -421,6 +503,7 @@ class KeybrApp {
       const current = document.documentElement.getAttribute("data-theme") || "light";
       const next = current === "light" ? "dark" : "light";
       document.documentElement.setAttribute("data-theme", next);
+      this.writePref("kaiboard.theme", next);
     });
 
     document.getElementById("btnSettings").addEventListener("click", () => {
@@ -434,6 +517,7 @@ class KeybrApp {
 
   async switchMode(mode) {
     this.mode = mode;
+    this.writePref("kaiboard.mode", mode);
     this.tabPractice.classList.toggle("active", mode === "practice");
     this.tabBookmarks.classList.toggle("active", mode === "bookmarks");
 
@@ -492,6 +576,22 @@ class KeybrApp {
         const payload = JSON.parse(e.data);
         if (payload.state) this.updateStateView(payload.state);
       });
+      this.sse.addEventListener("bookmark:created", (e) => {
+        const payload = JSON.parse(e.data);
+        if (payload.state) {
+          this.bookmarks = payload.state.bookmarks || this.bookmarks;
+          this.updateStateView(payload.state);
+          if (this.mode === "bookmarks") this.renderBookmarkList();
+        }
+      });
+      this.sse.addEventListener("bookmark:deleted", (e) => {
+        const payload = JSON.parse(e.data);
+        if (payload.state) {
+          this.bookmarks = payload.state.bookmarks || [];
+          this.updateStateView(payload.state);
+          if (this.mode === "bookmarks") this.renderBookmarkList();
+        }
+      });
     } catch (err) {
       console.warn("SSE connection error:", err);
     }
@@ -538,8 +638,10 @@ class KeybrApp {
   }
 
   async scrapeBookmark(url, opts = {}) {
+    const queueOnly = Boolean(opts.queueOnly);
     this.setBookmarkStatus("Scraping HTML, building subtitle checkpoints, and mapping rabbit holes...", false);
     this.bookmarkScrapeBtn.disabled = true;
+    this.bookmarkQueueBtn.disabled = true;
 
     try {
       const res = await fetch("/api/bookmarks", {
@@ -550,6 +652,7 @@ class KeybrApp {
           parentId: opts.parentId || "",
           parentLabel: opts.parentLabel || "",
           rabbitHoleId: opts.rabbitHoleId || "",
+          queueOnly,
         }),
       });
 
@@ -559,13 +662,26 @@ class KeybrApp {
         return;
       }
 
-      this.activeBookmark = data.bookmark;
-      this.breadcrumbs = data.breadcrumbs || [];
+      const scrapedBM = data.bookmark;
       if (data.state) {
         this.bookmarks = data.state.bookmarks || [];
         this.updateStateView(data.state);
       }
 
+      // Clear URL input so user can immediately add another bookmark
+      this.bookmarkUrlInput.value = "";
+
+      if (queueOnly && this.activeBookmark) {
+        this.setBookmarkStatus(
+          `Added to library: "${scrapedBM.title}" — ${scrapedBM.checkpoints.length} checkpoints, ${scrapedBM.totalLinks} rabbit holes`,
+          false
+        );
+        this.renderBookmarkList();
+        return;
+      }
+
+      this.activeBookmark = scrapedBM;
+      this.breadcrumbs = data.breadcrumbs || [];
       this.checkpointBanner.classList.add("hidden");
       const diveSuffix = opts.parentId ? ` (Dived to Depth ${this.activeBookmark.depth}, +50 Explorer XP!)` : "";
       this.setBookmarkStatus(
@@ -581,6 +697,7 @@ class KeybrApp {
       this.setBookmarkStatus(`Scrape error: ${err.message}`, true);
     } finally {
       this.bookmarkScrapeBtn.disabled = false;
+      this.bookmarkQueueBtn.disabled = false;
     }
   }
 
@@ -628,7 +745,9 @@ class KeybrApp {
       const data = await res.json();
       this.activeBookmark = data.bookmark;
       this.breadcrumbs = data.breadcrumbs || this.breadcrumbs;
+      this.bookmarks = this.bookmarks.map((b) => (b.id === this.activeBookmark.id ? this.activeBookmark : b));
       this.checkpointBanner.classList.add("hidden");
+      this.renderBookmarkList();
       this.renderQuestHud();
       this.loadActiveCheckpointIntoBuffer();
       this.focusInput();
@@ -642,44 +761,144 @@ class KeybrApp {
     this.bookmarkStatus.classList.toggle("error", isError);
   }
 
+  updateBookmarksTabCount(count) {
+    if (!this.tabBookmarksCount) return;
+    this.tabBookmarksCount.textContent = String(count);
+    this.tabBookmarksCount.classList.toggle("hidden", count === 0);
+  }
+
   renderBookmarkList() {
+    const all = this.bookmarks || [];
+    this.updateBookmarksTabCount(all.length);
+
+    // Aggregate library stats across all saved links
+    let totalCPs = 0;
+    let clearedCPs = 0;
+    let totalStars = 0;
+    let maxStars = 0;
+    let totalLinks = 0;
+    let discoveredLinks = 0;
+    let completedBookmarks = 0;
+
+    all.forEach((bm) => {
+      const cpLen = (bm.checkpoints || []).length;
+      const cleared = bm.completedCount || 0;
+      totalCPs += cpLen;
+      clearedCPs += cleared;
+      totalStars += bm.totalStars || 0;
+      maxStars += bm.maxStars || cpLen * 3;
+      totalLinks += bm.totalLinks || 0;
+      discoveredLinks += bm.discoveredLinks || 0;
+      if (cpLen > 0 && cleared >= cpLen) completedBookmarks++;
+    });
+
+    const overallPct = totalCPs > 0 ? Math.round((clearedCPs / totalCPs) * 100) : 0;
+
+    if (all.length === 0) {
+      this.bookmarksOverview.textContent = "0 links saved";
+      this.libraryOverallBar.classList.add("hidden");
+    } else {
+      this.bookmarksOverview.textContent = `${all.length} ${all.length === 1 ? "link" : "links"} · ${completedBookmarks}/${all.length} finished`;
+      this.libraryOverallBar.classList.remove("hidden");
+      this.libraryOverallFill.style.inlineSize = `${overallPct}%`;
+      this.libraryOverallStats.textContent = `${clearedCPs}/${totalCPs} checkpoints (${overallPct}%) · ★ ${totalStars}/${maxStars} · 🐇 ${discoveredLinks}/${totalLinks} links`;
+    }
+
+    // Apply active filter
+    const filtered = all.filter((bm) => {
+      const cpLen = (bm.checkpoints || []).length;
+      const cleared = bm.completedCount || 0;
+      const isComplete = cpLen > 0 && cleared >= cpLen;
+      switch (this.bookmarkFilter) {
+        case "in_progress":
+          return !isComplete;
+        case "completed":
+          return isComplete;
+        case "rabbit_holes":
+          return (bm.depth || 0) > 0;
+        default:
+          return true;
+      }
+    });
+
     this.bookmarkList.innerHTML = "";
-    this.bookmarks.forEach((bm) => {
-      const pill = document.createElement("div");
-      pill.className = `bookmark-pill${this.activeBookmark && this.activeBookmark.id === bm.id ? " active" : ""}`;
-      pill.setAttribute("data-testid", "bookmark-pill");
-      pill.setAttribute("tabindex", "0");
-      pill.addEventListener("click", (e) => {
-        if (e.target.closest(".bookmark-pill-delete")) return;
+
+    if (all.length === 0) {
+      this.bookmarkList.innerHTML = `<div class="library-empty-state">Your bookmark library is empty. Paste any article URL above to start tracking your typing progress across links.</div>`;
+      return;
+    }
+
+    if (filtered.length === 0) {
+      this.bookmarkList.innerHTML = `<div class="library-empty-state">No bookmarks match this filter yet.</div>`;
+      return;
+    }
+
+    const titleById = new Map(all.map((b) => [b.id, b.title]));
+
+    filtered.forEach((bm) => {
+      const cpLen = (bm.checkpoints || []).length;
+      const cleared = bm.completedCount || 0;
+      const pct = typeof bm.progressPercent === "number"
+        ? bm.progressPercent
+        : (cpLen > 0 ? Math.round((cleared / cpLen) * 100) : 0);
+      const isComplete = cpLen > 0 && cleared >= cpLen;
+      const isInProgress = cleared > 0 && !isComplete;
+      const isActive = Boolean(this.activeBookmark && this.activeBookmark.id === bm.id);
+
+      const statusLabel = isComplete ? "Completed 🏆" : (isInProgress ? "In Progress" : "Not Started");
+      const statusCls = isComplete ? "completed" : (isInProgress ? "in-progress" : "");
+      const depthLabel = bm.depth > 0 ? `Depth ${bm.depth}` : "Root";
+      const parentTitle = bm.parentId ? (titleById.get(bm.parentId) || bm.parentLabel || "") : "";
+      const actionLabel = isActive
+        ? "Playing"
+        : (isComplete ? "Replay" : (cleared > 0 ? `Resume CP ${(bm.activeCheckpoint || 0) + 1}` : "Start Quest"));
+
+      const card = document.createElement("article");
+      card.className = `bookmark-card${isActive ? " active" : ""}${isComplete ? " completed" : ""}`;
+      card.setAttribute("data-testid", "bookmark-card");
+      card.setAttribute("data-bookmark-id", bm.id);
+
+      card.innerHTML = `
+        <div class="bookmark-card-top">
+          <div class="bookmark-card-badges">
+            <span class="bookmark-depth-tag">${this.escapeHTML(depthLabel)}</span>
+            <span class="bookmark-status-pill ${statusCls}" data-testid="bookmark-card-status">${statusLabel}</span>
+          </div>
+          <button type="button" class="bookmark-card-delete" data-testid="bookmark-delete-btn" title="Remove bookmark">×</button>
+        </div>
+        <div class="bookmark-card-body">
+          <div class="bookmark-card-title" data-testid="bookmark-card-title" title="${this.escapeAttr(bm.title)}">${this.escapeHTML(bm.title)}</div>
+          <a class="bookmark-card-url" href="${this.escapeAttr(bm.url)}" target="_blank" rel="noopener noreferrer" title="${this.escapeAttr(bm.url)}">${this.escapeHTML(bm.url)}</a>
+          ${parentTitle ? `<div class="bookmark-card-lineage">↳ rabbit hole from ${this.escapeHTML(parentTitle)}</div>` : ""}
+        </div>
+        <div class="card-progress-group">
+          <div class="card-progress-row">
+            <span data-testid="bookmark-card-checkpoints">${cleared} / ${cpLen} checkpoints</span>
+            <span data-testid="bookmark-card-percent">${pct}%</span>
+          </div>
+          <div class="card-progress-track">
+            <div class="card-progress-fill" style="inline-size: ${pct}%;"></div>
+          </div>
+        </div>
+        <div class="bookmark-card-footer">
+          <div class="bookmark-card-metrics">
+            <span class="bookmark-card-stars" data-testid="bookmark-card-stars">★ ${bm.totalStars || 0}/${bm.maxStars || cpLen * 3}</span>
+            <span>🐇 ${bm.discoveredLinks || 0}/${bm.totalLinks || 0}</span>
+            <span>${bm.totalWords || 0}w</span>
+          </div>
+          <button type="button" class="btn-card-open" data-testid="bookmark-open-btn">${actionLabel}</button>
+        </div>
+      `;
+
+      card.querySelector(".btn-card-open").addEventListener("click", () => {
         this.openBookmark(bm.id);
       });
-
-      const depthTag = document.createElement("span");
-      depthTag.className = "bookmark-depth-tag";
-      depthTag.textContent = `D${bm.depth}`;
-      pill.appendChild(depthTag);
-
-      const titleSpan = document.createElement("span");
-      titleSpan.textContent = bm.title;
-      pill.appendChild(titleSpan);
-
-      const starsSpan = document.createElement("span");
-      starsSpan.className = "bookmark-pill-stars";
-      starsSpan.textContent = `★ ${bm.totalStars}/${bm.maxStars}`;
-      pill.appendChild(starsSpan);
-
-      const delBtn = document.createElement("button");
-      delBtn.type = "button";
-      delBtn.className = "bookmark-pill-delete";
-      delBtn.title = "Remove bookmark";
-      delBtn.textContent = "×";
-      delBtn.addEventListener("click", (e) => {
+      card.querySelector(".bookmark-card-delete").addEventListener("click", (e) => {
         e.stopPropagation();
         this.deleteBookmark(bm.id);
       });
-      pill.appendChild(delBtn);
 
-      this.bookmarkList.appendChild(pill);
+      this.bookmarkList.appendChild(card);
     });
   }
 
@@ -1260,6 +1479,11 @@ class KeybrApp {
 
     if (state.gamelogy) {
       this.renderGamelogyHud(state.gamelogy);
+    }
+
+    if (Array.isArray(state.bookmarks)) {
+      this.bookmarks = state.bookmarks;
+      this.updateBookmarksTabCount(state.bookmarks.length);
     }
   }
 
