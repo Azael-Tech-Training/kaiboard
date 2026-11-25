@@ -172,6 +172,7 @@ func buildMux(s *store.Store, h *hub.Hub, gen *generator.Generator, sc *scraper.
 			ParentID     string `json:"parentId,omitempty"`
 			ParentLabel  string `json:"parentLabel,omitempty"`
 			RabbitHoleID string `json:"rabbitHoleId,omitempty"`
+			QueueOnly    bool   `json:"queueOnly,omitempty"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeJSONError(w, http.StatusBadRequest, "invalid JSON payload")
@@ -198,7 +199,7 @@ func buildMux(s *store.Store, h *hub.Hub, gen *generator.Generator, sc *scraper.
 			return
 		}
 
-		bm, updatedState, newBadges := s.SaveBookmark(article, req.ParentID, req.ParentLabel, req.RabbitHoleID)
+		bm, updatedState, newBadges := s.SaveBookmarkWithOptions(article, req.ParentID, req.ParentLabel, req.RabbitHoleID, !req.QueueOnly)
 		_, breadcrumbs, _ := s.GetBookmark(bm.ID)
 
 		payload := map[string]any{

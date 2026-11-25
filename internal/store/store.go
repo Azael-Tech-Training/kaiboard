@@ -297,6 +297,9 @@ func (s *Store) load() error {
 	if s.state.Bookmarks == nil {
 		s.state.Bookmarks = make([]Bookmark, 0)
 	}
+	for i := range s.state.Bookmarks {
+		recomputeBookmarkProgress(&s.state.Bookmarks[i])
+	}
 	if s.state.Gamelogy.Level == 0 {
 		s.state.Gamelogy = defaultGamelogyProfile()
 	} else {

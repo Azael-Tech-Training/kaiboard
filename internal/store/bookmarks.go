@@ -51,9 +51,40 @@ type Bookmark struct {
 	Checkpoints      []scraper.Checkpoint `json:"checkpoints"`
 	TotalWords       int                  `json:"totalWords"`
 	TotalLinks       int                  `json:"totalLinks"`
+	DiscoveredLinks  int                  `json:"discoveredLinks"`
 	CompletedCount   int                  `json:"completedCount"`
+	ProgressPercent  int                  `json:"progressPercent"`
 	TotalStars       int                  `json:"totalStars"`
 	MaxStars         int                  `json:"maxStars"`
+}
+
+func recomputeBookmarkProgress(bm *Bookmark) {
+	completed := 0
+	totalStars := 0
+	discovered := 0
+	totalLinks := 0
+	for _, cp := range bm.Checkpoints {
+		if cp.Completed {
+			completed++
+		}
+		totalStars += cp.Stars
+		totalLinks += len(cp.RabbitHoles)
+		for _, rh := range cp.RabbitHoles {
+			if rh.Discovered {
+				discovered++
+			}
+		}
+	}
+	bm.CompletedCount = completed
+	bm.TotalStars = totalStars
+	bm.MaxStars = len(bm.Checkpoints) * 3
+	bm.TotalLinks = totalLinks
+	bm.DiscoveredLinks = discovered
+	if len(bm.Checkpoints) > 0 {
+		bm.ProgressPercent = int(math.Round(float64(completed) / float64(len(bm.Checkpoints)) * 100))
+	} else {
+		bm.ProgressPercent = 0
+	}
 }
 
 // BreadcrumbNode traces the Rabbit Hole exploration path back to the root bookmark.
@@ -165,9 +196,16 @@ func bookmarkHash(rawURL string) string {
 	return "bm-" + hex.EncodeToString(sum[:6])
 }
 
-// SaveBookmark stores a scraped article as a Bookmark Quest (or returns the existing one).
-// When parentID is set, it links the bookmark as a Rabbit Hole at Depth = parent.Depth + 1.
+// SaveBookmark stores a scraped article as a Bookmark Quest (or returns the existing one)
+// and activates it immediately.
 func (s *Store) SaveBookmark(article *scraper.ScrapedArticle, parentID, parentLabel, rabbitHoleID string) (*Bookmark, UserState, []Badge) {
+	return s.SaveBookmarkWithOptions(article, parentID, parentLabel, rabbitHoleID, true)
+}
+
+// SaveBookmarkWithOptions stores a scraped article as a Bookmark Quest.
+// When activate is false and another bookmark is already active, the newly scraped
+// bookmark is added to the library queue without interrupting the current quest.
+func (s *Store) SaveBookmarkWithOptions(article *scraper.ScrapedArticle, parentID, parentLabel, rabbitHoleID string, activate bool) (*Bookmark, UserState, []Badge) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -189,6 +227,7 @@ func (s *Store) SaveBookmark(article *scraper.ScrapedArticle, parentID, parentLa
 						}
 					}
 				}
+				recomputeBookmarkProgress(&s.state.Bookmarks[i])
 				break
 			}
 		}
@@ -210,7 +249,7 @@ func (s *Store) SaveBookmark(article *scraper.ScrapedArticle, parentID, parentLa
 		recalcGamelogyLocked(&s.state.Gamelogy, s.state.AccuracyStreak)
 	}
 
-	// If bookmark already exists, activate it and preserve progress
+	// If bookmark already exists, preserve progress and optionally activate
 	for i := range s.state.Bookmarks {
 		if s.state.Bookmarks[i].ID == id {
 			if parentID != "" && s.state.Bookmarks[i].ParentID == "" {
@@ -218,7 +257,10 @@ func (s *Store) SaveBookmark(article *scraper.ScrapedArticle, parentID, parentLa
 				s.state.Bookmarks[i].ParentLabel = parentLabel
 				s.state.Bookmarks[i].Depth = depth
 			}
-			s.state.ActiveBookmarkID = id
+			recomputeBookmarkProgress(&s.state.Bookmarks[i])
+			if activate || s.state.ActiveBookmarkID == "" {
+				s.state.ActiveBookmarkID = id
+			}
 			_ = s.saveLocked()
 			cp := s.state.Bookmarks[i]
 			return &cp, s.state, newBadges
@@ -239,14 +281,14 @@ func (s *Store) SaveBookmark(article *scraper.ScrapedArticle, parentID, parentLa
 		Checkpoints:      article.Checkpoints,
 		TotalWords:       article.TotalWords,
 		TotalLinks:       article.TotalLinks,
-		CompletedCount:   0,
-		TotalStars:       0,
-		MaxStars:         len(article.Checkpoints) * 3,
 	}
+	recomputeBookmarkProgress(&bm)
 
 	// Prepend newest bookmark so it appears at top
 	s.state.Bookmarks = append([]Bookmark{bm}, s.state.Bookmarks...)
-	s.state.ActiveBookmarkID = id
+	if activate || s.state.ActiveBookmarkID == "" {
+		s.state.ActiveBookmarkID = id
+	}
 	_ = s.saveLocked()
 
 	return &bm, s.state, newBadges
@@ -361,6 +403,7 @@ func (s *Store) DiscoverRabbitHole(bookmarkID string, checkpointIdx int, rabbitH
 					return &copyBM, s.state, false, nil
 				}
 				cp.RabbitHoles[ri].Discovered = true
+				recomputeBookmarkProgress(bm)
 				s.state.Gamelogy.XP += 15
 				s.state.Gamelogy.RabbitHolesDiscovered++
 				recalcGamelogyLocked(&s.state.Gamelogy, s.state.AccuracyStreak)
@@ -420,17 +463,8 @@ func (s *Store) CompleteCheckpoint(bookmarkID string, checkpointIdx int, speedWP
 			}
 		}
 
-		// Recompute bookmark totals
-		completedCount := 0
-		totalStars := 0
-		for _, c := range bm.Checkpoints {
-			if c.Completed {
-				completedCount++
-			}
-			totalStars += c.Stars
-		}
-		bm.CompletedCount = completedCount
-		bm.TotalStars = totalStars
+		// Recompute bookmark totals & progress percentage
+		recomputeBookmarkProgress(bm)
 
 		// Calculate XP with combo multiplier and star bonus
 		combo := s.state.Gamelogy.ComboMultiplier
