@@ -106,4 +106,50 @@ test.describe("Bookmark Quests, Checkpoints, Rabbit Holes & Gamelogy", () => {
       await expect(page.getByTestId("rabbithole-card").first()).toContainText("Ratatui")
     })
   })
+
+  test("Bookmark library lists all links, tracks progress, queues more, and persists on refresh", { annotation: scenario("qa-sc-205") }, async ({ page }) => {
+    await test.step("add first bookmark and queue a second bookmark without switching", async () => {
+      await openBookmarksAndScrapeExample(page)
+      await expect(page.getByTestId("bookmark-card")).toHaveCount(1)
+
+      await page.getByTestId("bookmark-url-input").fill("https://ratatui.rs/")
+      await page.getByTestId("bookmark-queue-btn").click()
+
+      await expect(page.getByTestId("bookmark-card")).toHaveCount(2)
+      await expect(page.getByTestId("tab-bookmarks-count")).toHaveText("2")
+      await expect(page.getByTestId("bookmarks-overview")).toContainText("2 links")
+      // Active quest remains Stop Making TUIs because Ratatui was queued
+      await expect(page.getByTestId("checkpoint-title")).toHaveText("Stop Making TUIs")
+    })
+
+    await test.step("complete a checkpoint and verify library progress updates", async () => {
+      const rawText = await page.getByTestId("text-buffer").innerText()
+      const typable = rawText.replace(/␣/g, " ")
+      await page.getByTestId("hidden-input").focus()
+      for (const ch of typable) {
+        await page.keyboard.press(ch === " " ? "Space" : ch)
+      }
+
+      await expect(page.getByTestId("checkpoint-banner")).toBeVisible()
+      const stopTuisCard = page.locator('[data-testid="bookmark-card"]', { hasText: "Stop Making TUIs" })
+      await expect(stopTuisCard.getByTestId("bookmark-card-checkpoints")).toHaveText("1 / 3 checkpoints")
+      await expect(stopTuisCard.getByTestId("bookmark-card-percent")).toHaveText("33%")
+      await expect(stopTuisCard.getByTestId("bookmark-card-status")).toHaveText("In Progress")
+      await expect(page.getByTestId("library-overall-stats")).toContainText("1/4 checkpoints (25%)")
+    })
+
+    await test.step("filter library and verify refresh keeps Bookmarks section and progress", async () => {
+      await page.getByTestId("filter-completed").click()
+      await expect(page.getByTestId("bookmark-card")).toHaveCount(0)
+      await page.getByTestId("filter-all").click()
+      await expect(page.getByTestId("bookmark-card")).toHaveCount(2)
+
+      // Refresh browser -> stays in Bookmarks section with both links and progress intact
+      await page.reload()
+      await expect(page.getByTestId("bookmarks-panel")).toBeVisible()
+      await expect(page.getByTestId("bookmark-card")).toHaveCount(2)
+      const stopTuisCard = page.locator('[data-testid="bookmark-card"]', { hasText: "Stop Making TUIs" })
+      await expect(stopTuisCard.getByTestId("bookmark-card-percent")).toHaveText("33%")
+    })
+  })
 })

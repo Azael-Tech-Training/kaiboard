@@ -65,3 +65,9 @@ Then the linked URL is scraped as a Depth 1 child quest, the Explorer XP increas
 Given a multi-checkpoint Bookmark Quest is open.
 When the user clicks Checkpoint 2 (`But First, A Word About CLIs and TUIs`) on the stage map.
 Then the checkpoint title updates to that subtitle, the typing buffer loads that checkpoint's typable text, and the Rabbit Holes deck updates to show links belonging to Checkpoint 2 (`Ratatui`).
+
+## qa-sc-205 — Bookmark Library Overview, Multi-Link Queue & Refresh Persistence
+
+Given the user opens the Bookmarks section and adds `Stop Making TUIs`.
+When the user adds a second URL (`https://ratatui.rs/`) using `+ Add to Queue`, completes a checkpoint, filters the library, and reloads the browser page.
+Then the Bookmark Library displays both saved links with their URLs, checkpoint progress percentages, and aggregate progress bar, stays on the Bookmarks section after reload, and preserves all saved links and progress.
