@@ -17,6 +17,24 @@ import (
 	"golang.org/x/net/html"
 )
 
+// SourceType constants identify where a bookmark was scraped from.
+const (
+	SourceWeb = "web"
+	SourceX   = "x"
+	SourcePDF = "pdf"
+)
+
+// ImageArtifact represents an image/diagram found inside a checkpoint that can be
+// visually inspected and claimed for gameology XP and badges.
+type ImageArtifact struct {
+	ID        string `json:"id"`
+	URL       string `json:"url"`
+	Alt       string `json:"alt"`
+	Caption   string `json:"caption,omitempty"`
+	Inspected bool   `json:"inspected"`
+	Note      string `json:"note,omitempty"`
+}
+
 // RabbitHole represents a source link embedded in a checkpoint's text that can
 // be discovered while typing and dived into as a side-quest bookmark.
 type RabbitHole struct {
@@ -32,32 +50,35 @@ type RabbitHole struct {
 
 // Checkpoint represents a subtitle/section-based playable typing stage.
 type Checkpoint struct {
-	ID          string       `json:"id"`
-	Index       int          `json:"index"`
-	Title       string       `json:"title"`
-	Section     string       `json:"section"`
-	Text        string       `json:"text"`
-	WordCount   int          `json:"wordCount"`
-	XPReward    int          `json:"xpReward"`
-	Completed   bool         `json:"completed"`
-	BestWPM     float64      `json:"bestWpm"`
-	BestAcc     float64      `json:"bestAccuracy"`
-	Stars       int          `json:"stars"` // 0..3 gamelogy star rating
-	RabbitHoles []RabbitHole `json:"rabbitHoles"`
+	ID          string          `json:"id"`
+	Index       int             `json:"index"`
+	Title       string          `json:"title"`
+	Section     string          `json:"section"`
+	Text        string          `json:"text"`
+	WordCount   int             `json:"wordCount"`
+	XPReward    int             `json:"xpReward"`
+	Completed   bool            `json:"completed"`
+	BestWPM     float64         `json:"bestWpm"`
+	BestAcc     float64         `json:"bestAccuracy"`
+	Stars       int             `json:"stars"` // 0..3 gamelogy star rating
+	RabbitHoles []RabbitHole    `json:"rabbitHoles"`
+	Images      []ImageArtifact `json:"images"`
 }
 
-// ScrapedArticle is the structured, typable result of scraping a web page.
+// ScrapedArticle is the structured, typable result of scraping a web page, X post, or PDF.
 type ScrapedArticle struct {
 	URL         string       `json:"url"`
 	Host        string       `json:"host"`
+	SourceType  string       `json:"sourceType"`
 	Title       string       `json:"title"`
 	Description string       `json:"description"`
 	Checkpoints []Checkpoint `json:"checkpoints"`
 	TotalWords  int          `json:"totalWords"`
 	TotalLinks  int          `json:"totalLinks"`
+	TotalImages int          `json:"totalImages"`
 }
 
-// Scraper fetches and parses web pages into typable checkpoints and rabbit holes.
+// Scraper fetches and parses web pages, X posts/articles, and PDFs into typable checkpoints.
 type Scraper struct {
 	client *http.Client
 }
@@ -66,16 +87,36 @@ type Scraper struct {
 func New() *Scraper {
 	return &Scraper{
 		client: &http.Client{
-			Timeout: 15 * time.Second,
+			Timeout: 20 * time.Second,
 		},
 	}
 }
 
-// FetchAndParse fetches a URL over HTTP and transforms its HTML into a ScrapedArticle.
+// DetectSourceType classifies a URL as "x", "pdf", or "web".
+func DetectSourceType(rawURL string) string {
+	u, err := normalizeInputURL(rawURL)
+	if err != nil {
+		return SourceWeb
+	}
+	if IsXURL(u) {
+		return SourceX
+	}
+	if IsPDFURL(u) {
+		return SourcePDF
+	}
+	return SourceWeb
+}
+
+// FetchAndParse fetches a URL (Web HTML, X Post/Article, or PDF) and transforms it into a ScrapedArticle.
 func (s *Scraper) FetchAndParse(ctx context.Context, rawURL string) (*ScrapedArticle, error) {
 	parsedURL, err := normalizeInputURL(rawURL)
 	if err != nil {
 		return nil, err
+	}
+
+	// 1. Route X / Twitter URLs through the dedicated X scraper
+	if IsXURL(parsedURL) {
+		return s.fetchAndParseX(ctx, parsedURL)
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, parsedURL.String(), nil)
@@ -83,7 +124,7 @@ func (s *Scraper) FetchAndParse(ctx context.Context, rawURL string) (*ScrapedArt
 		return nil, fmt.Errorf("create request: %w", err)
 	}
 	req.Header.Set("User-Agent", "Kaiboard/1.0 (+https://github.com/historietoon-corp/kaiboard)")
-	req.Header.Set("Accept", "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8")
+	req.Header.Set("Accept", "text/html,application/xhtml+xml,application/pdf;q=0.9,*/*;q=0.8")
 
 	resp, err := s.client.Do(req)
 	if err != nil {
@@ -95,9 +136,14 @@ func (s *Scraper) FetchAndParse(ctx context.Context, rawURL string) (*ScrapedArt
 		return nil, fmt.Errorf("unexpected HTTP status %d from %s", resp.StatusCode, parsedURL.Host)
 	}
 
-	// Cap body read to 3 MB to avoid runaway pages
-	limited := io.LimitReader(resp.Body, 3<<20)
-	bodyBytes, err := io.ReadAll(limited)
+	// Cap body read (12 MB for PDFs, 3 MB for HTML)
+	ct := strings.ToLower(resp.Header.Get("Content-Type"))
+	isPDF := strings.Contains(ct, "application/pdf") || IsPDFURL(parsedURL)
+	limit := int64(3 << 20)
+	if isPDF {
+		limit = 12 << 20
+	}
+	bodyBytes, err := io.ReadAll(io.LimitReader(resp.Body, limit))
 	if err != nil {
 		return nil, fmt.Errorf("read response: %w", err)
 	}
@@ -106,6 +152,11 @@ func (s *Scraper) FetchAndParse(ctx context.Context, rawURL string) (*ScrapedArt
 	finalURL := parsedURL.String()
 	if resp.Request != nil && resp.Request.URL != nil {
 		finalURL = resp.Request.URL.String()
+	}
+
+	// Detect PDF by magic header "%PDF-" as well
+	if isPDF || (len(bodyBytes) >= 5 && string(bodyBytes[:5]) == "%PDF-") {
+		return ParsePDF(finalURL, bodyBytes)
 	}
 
 	return ParseHTML(finalURL, string(bodyBytes))
@@ -138,16 +189,24 @@ type rawLink struct {
 	end   int
 }
 
-// rawBlock represents a parsed block (heading, divider, or paragraph).
+// rawImage captures an image embedded in a post/article.
+type rawImage struct {
+	url     string
+	alt     string
+	caption string
+}
+
+// rawBlock represents a parsed block (heading, divider, image, or paragraph).
 type rawBlock struct {
-	kind       string // "heading", "divider", "paragraph"
+	kind       string // "heading", "divider", "image", "paragraph"
 	text       string
 	boldLeadIn string
 	links      []rawLink
 	extraLinks []rawLink // links harvested from sidenotes
+	images     []rawImage
 }
 
-// ParseHTML parses HTML content into structured, typable Checkpoints and RabbitHoles.
+// ParseHTML parses HTML content into structured, typable Checkpoints, RabbitHoles, and ImageArtifacts.
 func ParseHTML(rawURL string, htmlContent string) (*ScrapedArticle, error) {
 	baseURL, err := normalizeInputURL(rawURL)
 	if err != nil {
@@ -173,19 +232,28 @@ func ParseHTML(rawURL string, htmlContent string) (*ScrapedArticle, error) {
 
 	totalWords := 0
 	totalLinks := 0
+	totalImages := 0
 	for _, cp := range checkpoints {
 		totalWords += cp.WordCount
 		totalLinks += len(cp.RabbitHoles)
+		totalImages += len(cp.Images)
+	}
+
+	sourceType := DetectSourceType(baseURL.String())
+	if sourceType == "" {
+		sourceType = SourceWeb
 	}
 
 	return &ScrapedArticle{
 		URL:         baseURL.String(),
 		Host:        baseURL.Host,
+		SourceType:  sourceType,
 		Title:       title,
 		Description: description,
 		Checkpoints: checkpoints,
 		TotalWords:  totalWords,
 		TotalLinks:  totalLinks,
+		TotalImages: totalImages,
 	}, nil
 }
 
@@ -330,6 +398,28 @@ func extractBlocks(root *html.Node, baseURL *url.URL) []rawBlock {
 			case "hr":
 				blocks = append(blocks, rawBlock{kind: "divider"})
 				return
+			case "figure":
+				imgs := extractImagesFromNode(n, baseURL)
+				if len(imgs) > 0 {
+					var capText string
+					if fc := findFirstTag(n, "figcaption"); fc != nil {
+						capText = NormalizeTypable(nodePlainText(fc))
+					}
+					if capText != "" {
+						for i := range imgs {
+							if imgs[i].caption == "" {
+								imgs[i].caption = capText
+							}
+						}
+					}
+					blocks = append(blocks, rawBlock{kind: "image", images: imgs})
+				}
+				return
+			case "img":
+				if img, ok := parseImgNode(n, baseURL); ok {
+					blocks = append(blocks, rawBlock{kind: "image", images: []rawImage{img}})
+				}
+				return
 			case "p", "blockquote", "li":
 				// Check for ornamental divider paragraphs (e.g. <p>❦</p>, <p>***</p>, <p>---</p>)
 				rawText := strings.TrimSpace(nodePlainText(n))
@@ -338,13 +428,20 @@ func extractBlocks(root *html.Node, baseURL *url.URL) []rawBlock {
 					return
 				}
 
+				imgs := extractImagesFromNode(n, baseURL)
 				txt, links, extraLinks, boldLead := extractParagraphContent(n, baseURL)
 				if txt == "" {
+					if len(imgs) > 0 {
+						blocks = append(blocks, rawBlock{kind: "image", images: imgs})
+					}
 					return
 				}
 				// If a short standalone bold paragraph (like a pseudo-subheading)
 				if boldLead != "" && boldLead == txt && len(txt) <= 80 && !strings.HasSuffix(txt, ".") {
 					blocks = append(blocks, rawBlock{kind: "heading", text: strings.TrimRight(txt, ":")})
+					if len(imgs) > 0 {
+						blocks = append(blocks, rawBlock{kind: "image", images: imgs})
+					}
 					return
 				}
 				blocks = append(blocks, rawBlock{
@@ -353,6 +450,7 @@ func extractBlocks(root *html.Node, baseURL *url.URL) []rawBlock {
 					boldLeadIn: boldLead,
 					links:      links,
 					extraLinks: extraLinks,
+					images:     imgs,
 				})
 				return
 			}
@@ -365,6 +463,55 @@ func extractBlocks(root *html.Node, baseURL *url.URL) []rawBlock {
 
 	walk(root)
 	return blocks
+}
+
+func extractImagesFromNode(root *html.Node, baseURL *url.URL) []rawImage {
+	var imgs []rawImage
+	seen := make(map[string]bool)
+	walkNodes(root, func(n *html.Node) bool {
+		if n.Type == html.ElementNode && n.Data == "img" {
+			if img, ok := parseImgNode(n, baseURL); ok && !seen[img.url] {
+				seen[img.url] = true
+				imgs = append(imgs, img)
+			}
+		}
+		return true
+	})
+	return imgs
+}
+
+func parseImgNode(n *html.Node, baseURL *url.URL) (rawImage, bool) {
+	src := strings.TrimSpace(getAttr(n, "src"))
+	if src == "" {
+		src = strings.TrimSpace(getAttr(n, "data-src"))
+	}
+	if src == "" || strings.HasPrefix(strings.ToLower(src), "data:") {
+		return rawImage{}, false
+	}
+	parsed, err := url.Parse(src)
+	if err != nil {
+		return rawImage{}, false
+	}
+	resolved := baseURL.ResolveReference(parsed)
+	if resolved.Scheme != "http" && resolved.Scheme != "https" {
+		return rawImage{}, false
+	}
+	alt := NormalizeTypable(getAttr(n, "alt"))
+	caption := NormalizeTypable(getAttr(n, "title"))
+	if alt == "" {
+		// Derive readable label from filename
+		parts := strings.Split(strings.TrimRight(resolved.Path, "/"), "/")
+		if len(parts) > 0 && parts[len(parts)-1] != "" {
+			alt = NormalizeTypable(parts[len(parts)-1])
+		} else {
+			alt = "Article Image"
+		}
+	}
+	return rawImage{
+		url:     resolved.String(),
+		alt:     alt,
+		caption: caption,
+	}, true
 }
 
 var ornamentRegex = regexp.MustCompile(`^[\s*\-—–~•·§❦❧❖◆◇✦✧#=]+$`)
@@ -578,6 +725,8 @@ func groupIntoSections(articleTitle string, blocks []rawBlock) []rawSection {
 		case "divider":
 			flush()
 			current = rawSection{title: ""}
+		case "image":
+			current.blocks = append(current.blocks, b)
 		case "paragraph":
 			// If a bold lead-in starts a paragraph inside an untitled post-divider section, adopt it!
 			if current.title == "" && b.boldLeadIn != "" {
@@ -596,8 +745,11 @@ func deriveSectionSubtitle(blocks []rawBlock, sectionNum int) string {
 			return b.boldLeadIn
 		}
 	}
-	if len(blocks) > 0 {
-		words := strings.Fields(blocks[0].text)
+	for _, b := range blocks {
+		if b.kind != "paragraph" || b.text == "" {
+			continue
+		}
+		words := strings.Fields(b.text)
 		if len(words) > 6 {
 			words = words[:6]
 			return strings.TrimRight(strings.Join(words, " "), ",;:") + "..."
@@ -614,13 +766,31 @@ func buildCheckpoints(sections []rawSection, maxChars int) []Checkpoint {
 
 	for _, sec := range sections {
 		var subChunks []struct {
-			text  string
-			links []RabbitHole
+			text   string
+			links  []RabbitHole
+			images []ImageArtifact
 		}
 
 		var curText strings.Builder
 		var curLinks []RabbitHole
+		var curImages []ImageArtifact
 		seenURLs := make(map[string]bool)
+		seenImages := make(map[string]bool)
+
+		addImages := func(imgs []rawImage) {
+			for _, im := range imgs {
+				if im.url == "" || seenImages[im.url] {
+					continue
+				}
+				seenImages[im.url] = true
+				curImages = append(curImages, ImageArtifact{
+					ID:      "img-" + shortHash(im.url),
+					URL:     im.url,
+					Alt:     im.alt,
+					Caption: im.caption,
+				})
+			}
+		}
 
 		addParagraph := func(b rawBlock) {
 			offset := curText.Len()
@@ -658,6 +828,7 @@ func buildCheckpoints(sections []rawSection, maxChars int) []Checkpoint {
 					AnchorEnd:   offset + len(b.text),
 				})
 			}
+			addImages(b.images)
 		}
 
 		flushChunk := func() {
@@ -665,18 +836,26 @@ func buildCheckpoints(sections []rawSection, maxChars int) []Checkpoint {
 				return
 			}
 			subChunks = append(subChunks, struct {
-				text  string
-				links []RabbitHole
+				text   string
+				links  []RabbitHole
+				images []ImageArtifact
 			}{
-				text:  curText.String(),
-				links: curLinks,
+				text:   curText.String(),
+				links:  curLinks,
+				images: curImages,
 			})
 			curText.Reset()
 			curLinks = nil
+			curImages = nil
 			seenURLs = make(map[string]bool)
+			seenImages = make(map[string]bool)
 		}
 
 		for _, b := range sec.blocks {
+			if b.kind == "image" {
+				addImages(b.images)
+				continue
+			}
 			// If adding this paragraph pushes us meaningfully past maxChars and we already have content, flush first
 			if curText.Len() > 0 && curText.Len()+1+len(b.text) > maxChars {
 				flushChunk()
@@ -687,6 +866,12 @@ func buildCheckpoints(sections []rawSection, maxChars int) []Checkpoint {
 			}
 		}
 		flushChunk()
+
+		// Attach any trailing image-only blocks to the last chunk in this section
+		if len(curImages) > 0 && len(subChunks) > 0 {
+			last := &subChunks[len(subChunks)-1]
+			last.images = append(last.images, curImages...)
+		}
 
 		for i, chunk := range subChunks {
 			cpTitle := sec.title
@@ -703,6 +888,10 @@ func buildCheckpoints(sections []rawSection, maxChars int) []Checkpoint {
 			if rholes == nil {
 				rholes = make([]RabbitHole, 0)
 			}
+			imgs := chunk.images
+			if imgs == nil {
+				imgs = make([]ImageArtifact, 0)
+			}
 			checkpoints = append(checkpoints, Checkpoint{
 				ID:          fmt.Sprintf("cp-%d", idx+1),
 				Index:       idx,
@@ -712,6 +901,7 @@ func buildCheckpoints(sections []rawSection, maxChars int) []Checkpoint {
 				WordCount:   wc,
 				XPReward:    xp,
 				RabbitHoles: rholes,
+				Images:      imgs,
 			})
 		}
 	}

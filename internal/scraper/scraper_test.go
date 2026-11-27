@@ -147,3 +147,83 @@ func TestLiveFetch_Sockpuppet(t *testing.T) {
 		t.Logf("  [%s] %s (%dw, %d XP, %d links)", cp.ID, cp.Title, cp.WordCount, cp.XPReward, len(cp.RabbitHoles))
 	}
 }
+
+func TestParseHTML_ExtractsImageArtifacts(t *testing.T) {
+	art, ok := FixtureArticle(ExampleURL)
+	if !ok {
+		t.Fatalf("expected fixture article for %s", ExampleURL)
+	}
+	if art.SourceType != SourceWeb {
+		t.Errorf("expected sourceType 'web', got %q", art.SourceType)
+	}
+	if art.TotalImages != 1 {
+		t.Fatalf("expected 1 image artifact, got %d", art.TotalImages)
+	}
+	img := art.Checkpoints[0].Images[0]
+	if img.URL != "https://sockpuppet.org/blog/2026/08/20/stop-making-tuis/SCR-MDV.png" {
+		t.Errorf("expected resolved relative image URL, got %q", img.URL)
+	}
+	if img.Alt != "MDV.app native macOS Markdown viewer" {
+		t.Errorf("unexpected image alt: %q", img.Alt)
+	}
+}
+
+func TestParseFxTwitterJSON_XArticleWithImagesAndHeadings(t *testing.T) {
+	art, ok := FixtureArticle(ExampleXURL)
+	if !ok {
+		t.Fatalf("expected X fixture article")
+	}
+	if art.SourceType != SourceX {
+		t.Errorf("expected sourceType 'x', got %q", art.SourceType)
+	}
+	if art.Title != "What happens if P = NP?" {
+		t.Errorf("expected title 'What happens if P = NP?', got %q", art.Title)
+	}
+	if len(art.Checkpoints) != 2 {
+		t.Fatalf("expected 2 checkpoints, got %d", len(art.Checkpoints))
+	}
+	if art.Checkpoints[1].Title != "We might not be doomed" {
+		t.Errorf("expected header-two subtitle checkpoint, got %q", art.Checkpoints[1].Title)
+	}
+	if art.TotalImages != 2 {
+		t.Errorf("expected 2 images (cover + inline figure), got %d", art.TotalImages)
+	}
+	if art.TotalLinks != 1 {
+		t.Errorf("expected 1 extracted inline URL rabbit hole, got %d", art.TotalLinks)
+	}
+}
+
+func TestLiveFetch_XAndPDF(t *testing.T) {
+	if os.Getenv("KAIBOARD_LIVE_TEST") != "1" {
+		t.Skip("set KAIBOARD_LIVE_TEST=1 to run live X and PDF scrape tests")
+	}
+
+	s := New()
+
+	// 1. Live X Article: Dan Hollick P=NP
+	xArt, err := s.FetchAndParse(context.Background(), "https://x.com/danhollick/status/2126247678971437136?a=MiGcR-BrsSk3vLPnOvU&s=46")
+	if err != nil {
+		t.Fatalf("live X fetch failed: %v", err)
+	}
+	if xArt.SourceType != SourceX {
+		t.Errorf("expected sourceType 'x', got %q", xArt.SourceType)
+	}
+	if len(xArt.Checkpoints) < 2 || xArt.TotalImages < 5 {
+		t.Errorf("expected multi-checkpoint X article with images, got cp=%d imgs=%d", len(xArt.Checkpoints), xArt.TotalImages)
+	}
+	t.Logf("Live X scraped %q: %d checkpoints, %d words, %d images", xArt.Title, len(xArt.Checkpoints), xArt.TotalWords, xArt.TotalImages)
+
+	// 2. Live PDF: Fred Brooks 86-020.pdf
+	pdfArt, err := s.FetchAndParse(context.Background(), "https://www.cs.unc.edu/techreports/86-020.pdf")
+	if err != nil {
+		t.Fatalf("live PDF fetch failed: %v", err)
+	}
+	if pdfArt.SourceType != SourcePDF {
+		t.Errorf("expected sourceType 'pdf', got %q", pdfArt.SourceType)
+	}
+	if len(pdfArt.Checkpoints) < 2 || pdfArt.TotalWords < 200 {
+		t.Errorf("expected substantial PDF extraction, got cp=%d words=%d", len(pdfArt.Checkpoints), pdfArt.TotalWords)
+	}
+	t.Logf("Live PDF scraped %q: %d checkpoints, %d words", pdfArt.Title, len(pdfArt.Checkpoints), pdfArt.TotalWords)
+	t.Logf("  First checkpoint sample: %q", pdfArt.Checkpoints[0].Text[:min(140, len(pdfArt.Checkpoints[0].Text))])
+}
