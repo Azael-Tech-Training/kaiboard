@@ -152,4 +152,102 @@ test.describe("Bookmark Quests, Checkpoints, Rabbit Holes & Gamelogy", () => {
       await expect(stopTuisCard.getByTestId("bookmark-card-percent")).toHaveText("33%")
     })
   })
+
+  test("Visual artifacts gameology: inspect & claim post images for XP and badges", { annotation: scenario("qa-sc-206") }, async ({ page }) => {
+    await test.step("scrape Stop Making TUIs and verify Visual Artifact card rendered", async () => {
+      await openBookmarksAndScrapeExample(page)
+      await expect(page.getByTestId("image-artifacts-deck")).toBeVisible()
+      await expect(page.getByTestId("image-artifact-card")).toHaveCount(1)
+      await expect(page.getByTestId("image-artifact-status").first()).toContainText("Uninspected Relic")
+    })
+
+    await test.step("open lightbox, enter observation note, and claim artifact (+25 XP)", async () => {
+      await page.getByTestId("btn-inspect-image").first().click()
+      await expect(page.getByTestId("image-lightbox-modal")).toBeVisible()
+      await expect(page.getByTestId("lightbox-image")).toHaveAttribute("src", /SCR-MDV\.png/)
+      await page.getByTestId("image-note-input").fill("Native macOS typography looks super crisp")
+      await page.getByTestId("btn-claim-image").click()
+    })
+
+    await test.step("verify Collected status, +25 XP, Visual Archivist badge, and note in .md output", async () => {
+      await expect(page.getByTestId("image-lightbox-modal")).toBeHidden()
+      await expect(page.getByTestId("image-artifact-status").first()).toContainText("Collected")
+      await expect(page.getByTestId("hud-xp")).toHaveText("25 XP")
+      await expect(page.getByTestId("badges-strip")).toContainText("Visual Archivist")
+
+      await page.getByTestId("bookmark-view-output-btn").first().click()
+      await expect(page.getByTestId("output-viewer-modal")).toBeVisible()
+      await expect(page.getByTestId("output-file-content")).toContainText("Native macOS typography looks super crisp")
+    })
+  })
+
+  test("VS Code File Explorer (Cmd+B / Ctrl+B), bookmark folders & output viewer", { annotation: scenario("qa-sc-207") }, async ({ page }) => {
+    await test.step("toggle VS Code Explorer open via Ctrl+B and create Papers folder", async () => {
+      await expect(page.getByTestId("vscode-explorer")).toBeHidden()
+      await page.keyboard.press("Control+b")
+      await expect(page.getByTestId("vscode-explorer")).toBeVisible()
+
+      await page.getByTestId("btn-new-folder").click()
+      await page.getByTestId("new-folder-input").fill("Papers")
+      await page.getByTestId("btn-create-folder-confirm").click()
+      await expect(page.locator('[data-testid="explorer-folder"][data-folder-name="Papers"]')).toBeVisible()
+    })
+
+    await test.step("scrape bookmark into Papers folder and open written output .md file from Explorer tree", async () => {
+      await page.getByTestId("tab-bookmarks").click()
+      await page.getByTestId("bookmark-folder-select").selectOption("Papers")
+      await page.getByTestId("bookmark-url-input").fill(EXAMPLE_URL)
+      await page.getByTestId("bookmark-scrape-btn").click()
+
+      const papersFolder = page.locator('[data-testid="explorer-folder"][data-folder-name="Papers"]')
+      const fileItem = papersFolder.getByTestId("explorer-file").first()
+      await expect(fileItem).toContainText("stop-making-tuis.md")
+
+      await fileItem.click()
+      await expect(page.getByTestId("output-viewer-modal")).toBeVisible()
+      await expect(page.getByTestId("output-file-path")).toHaveText("library/Papers/stop-making-tuis.md")
+      await expect(page.getByTestId("output-file-content")).toContainText('folder: "Papers"')
+      await expect(page.getByTestId("output-file-content")).toContainText("source: web")
+    })
+
+    await test.step("close modal with Escape and toggle Explorer closed with Ctrl+B", async () => {
+      await page.keyboard.press("Escape")
+      await expect(page.getByTestId("output-viewer-modal")).toBeHidden()
+      await page.keyboard.press("Control+b")
+      await expect(page.getByTestId("vscode-explorer")).toBeHidden()
+    })
+  })
+
+  test("Scrape X posts & PDFs with source tags, useless tags, and source filters", { annotation: scenario("qa-sc-208") }, async ({ page }) => {
+    await test.step("scrape X article example and verify X source tag, useless tag, and images", async () => {
+      await page.getByTestId("tab-bookmarks").click()
+      await page.getByTestId("bookmark-example-x-btn").click()
+      await expect(page.getByTestId("checkpoint-title")).toHaveText("What happens if P = NP?")
+      await expect(page.getByTestId("image-artifacts-deck")).toBeVisible()
+
+      const xCard = page.locator('[data-testid="bookmark-card"]', { hasText: "What happens if P = NP?" })
+      await expect(xCard.getByTestId("source-tag")).toContainText("x")
+      const uselessBefore = await xCard.getByTestId("useless-tag").innerText()
+      await xCard.getByTestId("btn-reroll-useless").click()
+      await expect(xCard.getByTestId("useless-tag")).not.toHaveText(uselessBefore)
+    })
+
+    await test.step("scrape PDF example and verify PDF source tag and filters", async () => {
+      await page.getByTestId("bookmark-example-pdf-btn").click()
+      await expect(page.getByTestId("quest-hud")).toBeVisible()
+
+      const pdfCard = page.locator('[data-testid="bookmark-card"]', { hasText: "No Silver Bullet" })
+      await expect(pdfCard.getByTestId("source-tag")).toContainText("pdf")
+
+      // Filter by X -> only 1 card
+      await page.getByTestId("filter-x").click()
+      await expect(page.getByTestId("bookmark-card")).toHaveCount(1)
+      await expect(page.getByTestId("bookmark-card").first()).toContainText("What happens if P = NP?")
+
+      // Filter by PDF -> only 1 card
+      await page.getByTestId("filter-pdf").click()
+      await expect(page.getByTestId("bookmark-card")).toHaveCount(1)
+      await expect(page.getByTestId("bookmark-card").first()).toContainText("No Silver Bullet")
+    })
+  })
 })

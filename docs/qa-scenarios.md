@@ -71,3 +71,21 @@ Then the checkpoint title updates to that subtitle, the typing buffer loads that
 Given the user opens the Bookmarks section and adds `Stop Making TUIs`.
 When the user adds a second URL (`https://ratatui.rs/`) using `+ Add to Queue`, completes a checkpoint, filters the library, and reloads the browser page.
 Then the Bookmark Library displays both saved links with their URLs, checkpoint progress percentages, and aggregate progress bar, stays on the Bookmarks section after reload, and preserves all saved links and progress.
+
+## qa-sc-206 — Visual Artifacts Gameology: Inspect & Claim Images in Posts
+
+Given `Stop Making TUIs` is scraped and its first checkpoint includes an embedded screenshot (`SCR-MDV.png`).
+When the user clicks `Inspect & Claim` on the Visual Artifact card, enters an observation note in the lightbox, and claims the artifact.
+Then the artifact status changes to `Collected`, Gamelogy XP increases by 25 XP, the `Visual Archivist` badge unlocks, and the observation note is saved into the bookmark's written Markdown output file.
+
+## qa-sc-207 — VS Code File Explorer (Cmd+B / Ctrl+B), Folders & Written Output File Viewer
+
+Given the user presses `Control+b` (or `Meta+b`) to open the VS Code-style File Explorer sidebar.
+When the user creates a custom folder `Papers`, adds a bookmark into `Papers`, and clicks the generated `.md` file in the Explorer tree.
+Then the Explorer displays `Papers` containing the bookmark's `.md` output file, clicking it opens the Output File Viewer modal showing YAML frontmatter and checkpoints, and pressing `Control+b` toggles the Explorer closed again.
+
+## qa-sc-208 — Scrape X Posts & PDFs with Source Tags, Useless Tags & Filtering
+
+Given the user is in the Bookmarks section.
+When the user scrapes the X article example (`https://x.com/danhollick/status/2126247678971437136`) and the PDF example (`https://www.cs.unc.edu/techreports/86-020.pdf`), re-rolls a useless tag, and clicks the `X` and `PDF` source filter chips.
+Then each bookmark is auto-tagged with its source tag (`x` or `pdf`) plus a playful useless tag, re-rolling updates the useless tag, the X article shows its extracted images and subtitle checkpoints, and source filter chips isolate matching bookmarks cleanly.
