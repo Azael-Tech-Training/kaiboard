@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"kaiboard/internal/generator"
+	"kaiboard/internal/scraper"
 )
 
 // KeyMetric tracks performance for an individual character.
@@ -59,6 +60,7 @@ type UserState struct {
 	KeyMetrics            map[string]*KeyMetric `json:"keyMetrics"`
 	RecentLessons         []LessonResult        `json:"recentLessons"`
 	Gamelogy              GamelogyProfile       `json:"gamelogy"`
+	Folders               []string              `json:"folders"`
 	Bookmarks             []Bookmark            `json:"bookmarks"`
 	ActiveBookmarkID      string                `json:"activeBookmarkId"`
 }
@@ -66,6 +68,7 @@ type UserState struct {
 // Store provides thread-safe access to persistent user practice state.
 type Store struct {
 	mu       sync.RWMutex
+	dataDir  string
 	filePath string
 	state    UserState
 }
@@ -78,6 +81,7 @@ func NewStore(dataDir string) (*Store, error) {
 
 	filePath := filepath.Join(dataDir, "state.json")
 	s := &Store{
+		dataDir:  dataDir,
 		filePath: filePath,
 		state:    defaultState(),
 	}
@@ -126,6 +130,7 @@ func defaultState() UserState {
 		KeyMetrics:            metrics,
 		RecentLessons:         make([]LessonResult, 0),
 		Gamelogy:              defaultGamelogyProfile(),
+		Folders:               []string{DefaultFolder},
 		Bookmarks:             make([]Bookmark, 0),
 		ActiveBookmarkID:      "",
 	}
@@ -276,6 +281,7 @@ func (s *Store) ResetAll() UserState {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.state = defaultState()
+	_ = os.RemoveAll(filepath.Join(s.dataDir, "library"))
 	_ = s.saveLocked()
 	return s.state
 }
@@ -294,11 +300,26 @@ func (s *Store) load() error {
 	if err := json.Unmarshal(data, &s.state); err != nil {
 		return err
 	}
+	if len(s.state.Folders) == 0 {
+		s.state.Folders = []string{DefaultFolder}
+	}
 	if s.state.Bookmarks == nil {
 		s.state.Bookmarks = make([]Bookmark, 0)
 	}
 	for i := range s.state.Bookmarks {
-		recomputeBookmarkProgress(&s.state.Bookmarks[i])
+		bm := &s.state.Bookmarks[i]
+		if bm.Folder == "" {
+			bm.Folder = DefaultFolder
+		}
+		if bm.SourceType == "" {
+			bm.SourceType = scraper.DetectSourceType(bm.URL)
+		}
+		if bm.UselessTag == "" {
+			bm.UselessTag = pickUselessTag(bm.URL, 0)
+		}
+		bm.Tags = composeBookmarkTags(bm.SourceType, bm.UselessTag, bm.Tags)
+		recomputeBookmarkProgress(bm)
+		_ = s.syncBookmarkOutputFileLocked(bm)
 	}
 	if s.state.Gamelogy.Level == 0 {
 		s.state.Gamelogy = defaultGamelogyProfile()

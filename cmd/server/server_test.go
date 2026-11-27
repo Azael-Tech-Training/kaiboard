@@ -165,3 +165,78 @@ func TestServer_BookmarkCheckpointAndRabbitHoleEndpoints(t *testing.T) {
 		t.Errorf("expected Depth 1 and 2 breadcrumbs, got depth=%d crumbs=%+v", diveResp.Bookmark.Depth, diveResp.Breadcrumbs)
 	}
 }
+
+func TestServer_FoldersTagsImagesAndOutputEndpoints(t *testing.T) {
+	t.Setenv("KAIBOARD_SCRAPE_MODE", "fixture")
+
+	tempDir, err := os.MkdirTemp("", "kaiboard-folders-api-test-*")
+	if err != nil {
+		t.Fatalf("failed to create temp dir: %v", err)
+	}
+	defer os.RemoveAll(tempDir)
+
+	s, _ := store.NewStore(tempDir)
+	h := hub.New()
+	gen := generator.New()
+	sc := scraper.New()
+	mux := buildMux(s, h, gen, sc)
+
+	// 1. Create folder
+	reqFolder := httptest.NewRequest("POST", "/api/folders", strings.NewReader(`{"name":"Papers"}`))
+	wFolder := httptest.NewRecorder()
+	mux.ServeHTTP(wFolder, reqFolder)
+	if wFolder.Code != http.StatusCreated {
+		t.Fatalf("expected 201 on create folder, got %d: %s", wFolder.Code, wFolder.Body.String())
+	}
+
+	// 2. Scrape X article into Papers folder
+	reqX := httptest.NewRequest("POST", "/api/bookmarks", strings.NewReader(`{"url":"https://x.com/danhollick/status/2126247678971437136","folder":"Papers","tags":["p-vs-np"]}`))
+	wX := httptest.NewRecorder()
+	mux.ServeHTTP(wX, reqX)
+	if wX.Code != http.StatusCreated {
+		t.Fatalf("expected 201 on X scrape, got %d: %s", wX.Code, wX.Body.String())
+	}
+	var xResp struct {
+		Bookmark store.Bookmark `json:"bookmark"`
+	}
+	_ = json.NewDecoder(wX.Body).Decode(&xResp)
+	if xResp.Bookmark.SourceType != "x" || xResp.Bookmark.Folder != "Papers" || len(xResp.Bookmark.Checkpoints[0].Images) == 0 {
+		t.Fatalf("unexpected X bookmark: %+v", xResp.Bookmark)
+	}
+
+	// 3. Inspect image artifact
+	imgID := xResp.Bookmark.Checkpoints[0].Images[0].ID
+	reqImg := httptest.NewRequest("POST", "/api/bookmarks/"+xResp.Bookmark.ID+"/image/inspect", strings.NewReader(`{"checkpointIndex":0,"imageId":"`+imgID+`","note":"Nice cover diagram"}`))
+	wImg := httptest.NewRecorder()
+	mux.ServeHTTP(wImg, reqImg)
+	if wImg.Code != http.StatusOK {
+		t.Fatalf("expected 200 on image inspect, got %d: %s", wImg.Code, wImg.Body.String())
+	}
+
+	// 4. Reroll useless tag + add custom tag
+	reqTags := httptest.NewRequest("POST", "/api/bookmarks/"+xResp.Bookmark.ID+"/tags", strings.NewReader(`{"add":"crypto","rerollUseless":true}`))
+	wTags := httptest.NewRecorder()
+	mux.ServeHTTP(wTags, reqTags)
+	if wTags.Code != http.StatusOK {
+		t.Fatalf("expected 200 on tags update, got %d: %s", wTags.Code, wTags.Body.String())
+	}
+
+	// 5. Scrape PDF fixture
+	reqPDF := httptest.NewRequest("POST", "/api/bookmarks", strings.NewReader(`{"url":"https://www.cs.unc.edu/techreports/86-020.pdf","folder":"Papers"}`))
+	wPDF := httptest.NewRecorder()
+	mux.ServeHTTP(wPDF, reqPDF)
+	if wPDF.Code != http.StatusCreated {
+		t.Fatalf("expected 201 on PDF scrape, got %d: %s", wPDF.Code, wPDF.Body.String())
+	}
+
+	// 6. Read written Markdown output file
+	reqOut := httptest.NewRequest("GET", "/api/bookmarks/"+xResp.Bookmark.ID+"/output", nil)
+	wOut := httptest.NewRecorder()
+	mux.ServeHTTP(wOut, reqOut)
+	if wOut.Code != http.StatusOK {
+		t.Fatalf("expected 200 on output read, got %d: %s", wOut.Code, wOut.Body.String())
+	}
+	if !strings.Contains(wOut.Body.String(), "Nice cover diagram") {
+		t.Errorf("expected image inspection note in written output markdown: %s", wOut.Body.String())
+	}
+}

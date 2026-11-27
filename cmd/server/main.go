@@ -153,26 +153,32 @@ func buildMux(s *store.Store, h *hub.Hub, gen *generator.Generator, sc *scraper.
 		_ = json.NewEncoder(w).Encode(updatedState)
 	})
 
-	// 4. Bookmark Quests, Checkpoints & Rabbit Holes API
+	// 4. Bookmark Quests, Checkpoints, Folders, Tags & Rabbit Holes API
 	mux.HandleFunc("GET /api/bookmarks", func(w http.ResponseWriter, r *http.Request) {
 		st := s.GetState()
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"bookmarks":        st.Bookmarks,
+			"folders":          s.ListFolders(),
+			"fileTree":         s.GetFileTree(),
 			"activeBookmarkId": st.ActiveBookmarkID,
 			"gamelogy":         st.Gamelogy,
 			"exampleUrl":       scraper.ExampleURL,
+			"exampleXUrl":      scraper.ExampleXURL,
+			"examplePdfUrl":    scraper.ExamplePDFURL,
 		})
 	})
 
 	mux.HandleFunc("POST /api/bookmarks", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
-			URL          string `json:"url"`
-			HTML         string `json:"html,omitempty"`
-			ParentID     string `json:"parentId,omitempty"`
-			ParentLabel  string `json:"parentLabel,omitempty"`
-			RabbitHoleID string `json:"rabbitHoleId,omitempty"`
-			QueueOnly    bool   `json:"queueOnly,omitempty"`
+			URL          string   `json:"url"`
+			HTML         string   `json:"html,omitempty"`
+			ParentID     string   `json:"parentId,omitempty"`
+			ParentLabel  string   `json:"parentLabel,omitempty"`
+			RabbitHoleID string   `json:"rabbitHoleId,omitempty"`
+			Folder       string   `json:"folder,omitempty"`
+			Tags         []string `json:"tags,omitempty"`
+			QueueOnly    bool     `json:"queueOnly,omitempty"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeJSONError(w, http.StatusBadRequest, "invalid JSON payload")
@@ -185,8 +191,8 @@ func buildMux(s *store.Store, h *hub.Hub, gen *generator.Generator, sc *scraper.
 		if req.HTML != "" {
 			article, err = scraper.ParseHTML(req.URL, req.HTML)
 		} else if os.Getenv("KAIBOARD_SCRAPE_MODE") == "fixture" {
-			if fx, ok := scraper.FixtureHTML(req.URL); ok {
-				article, err = scraper.ParseHTML(req.URL, fx)
+			if fxArt, ok := scraper.FixtureArticle(req.URL); ok {
+				article = fxArt
 			} else {
 				article, err = sc.FetchAndParse(r.Context(), req.URL)
 			}
@@ -199,13 +205,21 @@ func buildMux(s *store.Store, h *hub.Hub, gen *generator.Generator, sc *scraper.
 			return
 		}
 
-		bm, updatedState, newBadges := s.SaveBookmarkWithOptions(article, req.ParentID, req.ParentLabel, req.RabbitHoleID, !req.QueueOnly)
+		bm, updatedState, newBadges := s.SaveBookmarkWithOptions(article, store.SaveBookmarkOptions{
+			ParentID:     req.ParentID,
+			ParentLabel:  req.ParentLabel,
+			RabbitHoleID: req.RabbitHoleID,
+			Folder:       req.Folder,
+			CustomTags:   req.Tags,
+			Activate:     !req.QueueOnly,
+		})
 		_, breadcrumbs, _ := s.GetBookmark(bm.ID)
 
 		payload := map[string]any{
 			"bookmark":            bm,
 			"breadcrumbs":         breadcrumbs,
 			"state":               updatedState,
+			"fileTree":            s.GetFileTree(),
 			"newlyUnlockedBadges": newBadges,
 		}
 		h.Broadcast("bookmark:created", payload)
@@ -213,6 +227,150 @@ func buildMux(s *store.Store, h *hub.Hub, gen *generator.Generator, sc *scraper.
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)
 		_ = json.NewEncoder(w).Encode(payload)
+	})
+
+	// 5. Folders & VS Code File Tree Output API
+	mux.HandleFunc("GET /api/folders", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"folders":  s.ListFolders(),
+			"fileTree": s.GetFileTree(),
+		})
+	})
+
+	mux.HandleFunc("POST /api/folders", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Name string `json:"name"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSONError(w, http.StatusBadRequest, "invalid JSON payload")
+			return
+		}
+		folders, createdName, err := s.CreateFolder(req.Name)
+		if err != nil {
+			writeJSONError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		payload := map[string]any{
+			"name":     createdName,
+			"folders":  folders,
+			"fileTree": s.GetFileTree(),
+		}
+		h.Broadcast("folder:updated", payload)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(payload)
+	})
+
+	mux.HandleFunc("DELETE /api/folders/{name}", func(w http.ResponseWriter, r *http.Request) {
+		name := r.PathValue("name")
+		folders, updatedState, err := s.DeleteFolder(name)
+		if err != nil {
+			writeJSONError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		payload := map[string]any{
+			"folders":  folders,
+			"state":    updatedState,
+			"fileTree": s.GetFileTree(),
+		}
+		h.Broadcast("folder:updated", payload)
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(payload)
+	})
+
+	mux.HandleFunc("POST /api/bookmarks/{id}/folder", func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		var req struct {
+			Folder string `json:"folder"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSONError(w, http.StatusBadRequest, "invalid JSON payload")
+			return
+		}
+		bm, updatedState, err := s.MoveBookmarkToFolder(id, req.Folder)
+		if err != nil {
+			writeJSONError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		payload := map[string]any{
+			"bookmark": bm,
+			"state":    updatedState,
+			"fileTree": s.GetFileTree(),
+		}
+		h.Broadcast("folder:updated", payload)
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(payload)
+	})
+
+	mux.HandleFunc("POST /api/bookmarks/{id}/tags", func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		var req struct {
+			Add           string `json:"add,omitempty"`
+			Remove        string `json:"remove,omitempty"`
+			RerollUseless bool   `json:"rerollUseless,omitempty"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSONError(w, http.StatusBadRequest, "invalid JSON payload")
+			return
+		}
+		bm, updatedState, err := s.UpdateBookmarkTags(id, req.Add, req.Remove, req.RerollUseless)
+		if err != nil {
+			writeJSONError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		payload := map[string]any{
+			"bookmark": bm,
+			"state":    updatedState,
+			"fileTree": s.GetFileTree(),
+		}
+		h.Broadcast("bookmark:updated", payload)
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(payload)
+	})
+
+	mux.HandleFunc("POST /api/bookmarks/{id}/image/inspect", func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		var req struct {
+			CheckpointIndex int    `json:"checkpointIndex"`
+			ImageID         string `json:"imageId"`
+			Note            string `json:"note,omitempty"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSONError(w, http.StatusBadRequest, "invalid JSON payload")
+			return
+		}
+		bm, updatedState, newBadges, newlyInspected, err := s.InspectImageArtifact(id, req.CheckpointIndex, req.ImageID, req.Note)
+		if err != nil {
+			writeJSONError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		payload := map[string]any{
+			"bookmark":            bm,
+			"state":               updatedState,
+			"newlyInspected":      newlyInspected,
+			"newlyUnlockedBadges": newBadges,
+			"fileTree":            s.GetFileTree(),
+		}
+		h.Broadcast("image:inspected", payload)
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(payload)
+	})
+
+	mux.HandleFunc("GET /api/bookmarks/{id}/output", func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		outPath, content, err := s.ReadOutputFile(id)
+		if err != nil {
+			writeJSONError(w, http.StatusNotFound, err.Error())
+			return
+		}
+		bm, _, _ := s.GetBookmark(id)
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"path":     outPath,
+			"content":  content,
+			"bookmark": bm,
+		})
 	})
 
 	mux.HandleFunc("GET /api/bookmarks/{id}", func(w http.ResponseWriter, r *http.Request) {
