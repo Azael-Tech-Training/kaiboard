@@ -4,6 +4,8 @@
  */
 
 const EXAMPLE_URL = "https://sockpuppet.org/blog/2026/08/20/stop-making-tuis/";
+const EXAMPLE_X_URL = "https://x.com/danhollick/status/2126247678971437136";
+const EXAMPLE_PDF_URL = "https://www.cs.unc.edu/techreports/86-020.pdf";
 
 // 1. Audio Synthesizer (Mechanical Key Click + Gamelogy Chimes)
 class SoundFX {
@@ -184,13 +186,19 @@ class KeybrApp {
     this.unlockedKeys = [];
     this.allKeys = [];
 
-    // Bookmark Quest state
+    // Bookmark Quest, Folders & Explorer state
     this.bookmarks = [];
+    this.folders = ["Inbox"];
+    this.fileTree = [];
+    this.collapsedFolders = new Set();
+    this.explorerOpen = false;
     this.activeBookmark = null;
     this.breadcrumbs = [];
     this.discoveredInRun = new Set();
     this.bookmarkFilter = "all";
     this.libraryCollapsed = false;
+    this.activeLightboxImage = null;
+    this.activeOutputBookmarkId = null;
 
     // Shared Typing Engine state
     this.charIndex = 0;
@@ -202,14 +210,40 @@ class KeybrApp {
     this.timerInterval = null;
     this.sse = null;
 
-    // DOM Elements — Header & Modes
+    // DOM Elements — Header, Explorer & Modes
+    this.btnToggleExplorer = document.getElementById("btnToggleExplorer");
+    this.btnCloseExplorer = document.getElementById("btnCloseExplorer");
+    this.vscodeExplorer = document.getElementById("vscodeExplorer");
+    this.btnNewFolder = document.getElementById("btnNewFolder");
+    this.newFolderForm = document.getElementById("newFolderForm");
+    this.newFolderInput = document.getElementById("newFolderInput");
+    this.explorerTree = document.getElementById("explorerTree");
     this.tabPractice = document.getElementById("tabPractice");
     this.tabBookmarks = document.getElementById("tabBookmarks");
     this.tabBookmarksCount = document.getElementById("tabBookmarksCount");
     this.practiceOnlyRowKeys = document.getElementById("practiceOnlyRowKeys");
     this.practiceOnlyRowCurrent = document.getElementById("practiceOnlyRowCurrent");
     this.bookmarksPanel = document.getElementById("bookmarksPanel");
+    this.imageArtifactsDeck = document.getElementById("imageArtifactsDeck");
+    this.imageArtifactsSummary = document.getElementById("imageArtifactsSummary");
+    this.imageArtifactsGrid = document.getElementById("imageArtifactsGrid");
     this.rabbitHoleDeck = document.getElementById("rabbitHoleDeck");
+
+    // DOM Elements — Lightbox & Output File Viewer Modals
+    this.imageLightboxModal = document.getElementById("imageLightboxModal");
+    this.btnCloseLightbox = document.getElementById("btnCloseLightbox");
+    this.lightboxTitle = document.getElementById("lightboxTitle");
+    this.lightboxImage = document.getElementById("lightboxImage");
+    this.lightboxCaption = document.getElementById("lightboxCaption");
+    this.lightboxClaimForm = document.getElementById("lightboxClaimForm");
+    this.imageNoteInput = document.getElementById("imageNoteInput");
+    this.btnClaimImage = document.getElementById("btnClaimImage");
+    this.outputViewerModal = document.getElementById("outputViewerModal");
+    this.outputFilePath = document.getElementById("outputFilePath");
+    this.outputFileContent = document.getElementById("outputFileContent");
+    this.btnCopyOutput = document.getElementById("btnCopyOutput");
+    this.btnOpenQuestFromOutput = document.getElementById("btnOpenQuestFromOutput");
+    this.btnCloseOutputViewer = document.getElementById("btnCloseOutputViewer");
 
     // DOM Elements — Gamelogy HUD
     this.hudLevel = document.getElementById("hudLevel");
@@ -222,9 +256,12 @@ class KeybrApp {
     // DOM Elements — Bookmarks, Library, Checkpoints & Rabbit Holes
     this.bookmarkForm = document.getElementById("bookmarkForm");
     this.bookmarkUrlInput = document.getElementById("bookmarkUrlInput");
+    this.bookmarkFolderSelect = document.getElementById("bookmarkFolderSelect");
     this.bookmarkScrapeBtn = document.getElementById("bookmarkScrapeBtn");
     this.bookmarkQueueBtn = document.getElementById("bookmarkQueueBtn");
     this.bookmarkExampleBtn = document.getElementById("bookmarkExampleBtn");
+    this.bookmarkExampleXBtn = document.getElementById("bookmarkExampleXBtn");
+    this.bookmarkExamplePdfBtn = document.getElementById("bookmarkExamplePdfBtn");
     this.bookmarkStatus = document.getElementById("bookmarkStatus");
     this.bookmarksOverview = document.getElementById("bookmarksOverview");
     this.bookmarkFilters = document.getElementById("bookmarkFilters");
@@ -280,6 +317,7 @@ class KeybrApp {
     this.setupEventListeners();
     this.connectSSE();
     await this.fetchState();
+    await this.refreshFileTree();
 
     const savedMode = this.readPref("kaiboard.mode");
     if (savedMode === "bookmarks") {
@@ -320,12 +358,38 @@ class KeybrApp {
       this.libraryCollapsed = true;
       this.applyLibraryCollapsedState();
     }
+    const savedExplorer = this.readPref("kaiboard.explorerOpen");
+    if (savedExplorer === "1") {
+      this.explorerOpen = true;
+      this.applyExplorerState();
+    }
   }
 
   applyLibraryCollapsedState() {
     this.bookmarkList.classList.toggle("hidden", this.libraryCollapsed);
     this.bookmarkFilters.classList.toggle("hidden", this.libraryCollapsed);
     this.btnToggleLibrary.textContent = this.libraryCollapsed ? "Show List" : "Hide List";
+  }
+
+  applyExplorerState() {
+    this.vscodeExplorer.classList.toggle("hidden", !this.explorerOpen);
+    this.btnToggleExplorer.classList.toggle("active", this.explorerOpen);
+  }
+
+  async toggleExplorer(forceState = null) {
+    this.explorerOpen = forceState !== null ? Boolean(forceState) : !this.explorerOpen;
+    this.writePref("kaiboard.explorerOpen", this.explorerOpen ? "1" : "0");
+    this.applyExplorerState();
+    if (this.explorerOpen) {
+      await this.refreshFileTree();
+    }
+  }
+
+  isAnyModalOpen() {
+    return (
+      !this.imageLightboxModal.classList.contains("hidden") ||
+      !this.outputViewerModal.classList.contains("hidden")
+    );
   }
 
   // Render Scalable SVG Virtual Keyboard
@@ -382,6 +446,56 @@ class KeybrApp {
   }
 
   setupEventListeners() {
+    // VS Code Explorer Sidebar toggle (Button + Cmd+B / Ctrl+B)
+    this.btnToggleExplorer.addEventListener("click", () => this.toggleExplorer());
+    this.btnCloseExplorer.addEventListener("click", () => this.toggleExplorer(false));
+
+    this.btnNewFolder.addEventListener("click", () => {
+      this.newFolderForm.classList.toggle("hidden");
+      if (!this.newFolderForm.classList.contains("hidden")) {
+        this.newFolderInput.focus();
+      }
+    });
+
+    this.newFolderForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const name = this.newFolderInput.value.trim();
+      if (!name) return;
+      await this.createFolder(name);
+      this.newFolderInput.value = "";
+      this.newFolderForm.classList.add("hidden");
+    });
+
+    // Modals (Lightbox + Output File Viewer)
+    this.btnCloseLightbox.addEventListener("click", () => this.closeImageLightbox());
+    this.imageLightboxModal.addEventListener("click", (e) => {
+      if (e.target === this.imageLightboxModal) this.closeImageLightbox();
+    });
+    this.lightboxClaimForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      await this.claimActiveLightboxImage();
+    });
+
+    this.btnCloseOutputViewer.addEventListener("click", () => this.closeOutputViewer());
+    this.outputViewerModal.addEventListener("click", (e) => {
+      if (e.target === this.outputViewerModal) this.closeOutputViewer();
+    });
+    this.btnCopyOutput.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(this.outputFileContent.textContent || "");
+        this.btnCopyOutput.textContent = "Copied!";
+        setTimeout(() => { this.btnCopyOutput.textContent = "Copy Markdown"; }, 1200);
+      } catch (_) {}
+    });
+    this.btnOpenQuestFromOutput.addEventListener("click", async () => {
+      const targetID = this.activeOutputBookmarkId;
+      this.closeOutputViewer();
+      if (targetID) {
+        if (this.mode !== "bookmarks") await this.switchMode("bookmarks");
+        await this.openBookmark(targetID);
+      }
+    });
+
     // Mode switching
     this.tabPractice.addEventListener("click", () => this.switchMode("practice"));
     this.tabBookmarks.addEventListener("click", () => this.switchMode("bookmarks"));
@@ -391,7 +505,7 @@ class KeybrApp {
       e.preventDefault();
       const url = this.bookmarkUrlInput.value.trim();
       if (!url) return;
-      await this.scrapeBookmark(url, { queueOnly: false });
+      await this.scrapeBookmark(url, { queueOnly: false, folder: this.bookmarkFolderSelect.value });
     });
 
     this.bookmarkQueueBtn.addEventListener("click", async () => {
@@ -400,12 +514,22 @@ class KeybrApp {
         this.bookmarkUrlInput.focus();
         return;
       }
-      await this.scrapeBookmark(url, { queueOnly: true });
+      await this.scrapeBookmark(url, { queueOnly: true, folder: this.bookmarkFolderSelect.value });
     });
 
     this.bookmarkExampleBtn.addEventListener("click", async () => {
       this.bookmarkUrlInput.value = EXAMPLE_URL;
-      await this.scrapeBookmark(EXAMPLE_URL, { queueOnly: false });
+      await this.scrapeBookmark(EXAMPLE_URL, { queueOnly: false, folder: this.bookmarkFolderSelect.value });
+    });
+
+    this.bookmarkExampleXBtn.addEventListener("click", async () => {
+      this.bookmarkUrlInput.value = EXAMPLE_X_URL;
+      await this.scrapeBookmark(EXAMPLE_X_URL, { queueOnly: false, folder: this.bookmarkFolderSelect.value });
+    });
+
+    this.bookmarkExamplePdfBtn.addEventListener("click", async () => {
+      this.bookmarkUrlInput.value = EXAMPLE_PDF_URL;
+      await this.scrapeBookmark(EXAMPLE_PDF_URL, { queueOnly: false, folder: this.bookmarkFolderSelect.value });
     });
 
     // Bookmark Library filters & collapse toggle
@@ -445,10 +569,23 @@ class KeybrApp {
       }
     });
 
-    // Focus handling (never steal focus from URL input or buttons!)
+    // Focus handling & Global Shortcuts (Cmd+B / Ctrl+B Explorer, Escape Modals)
     this.typingSection.addEventListener("click", () => this.focusInput());
     this.focusOverlay.addEventListener("click", () => this.focusInput());
     window.addEventListener("keydown", (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "b") {
+        e.preventDefault();
+        this.toggleExplorer();
+        return;
+      }
+      if (e.key === "Escape" && this.isAnyModalOpen()) {
+        e.preventDefault();
+        this.closeImageLightbox();
+        this.closeOutputViewer();
+        return;
+      }
+      if (this.isAnyModalOpen()) return;
+
       const activeTag = document.activeElement ? document.activeElement.tagName : "";
       if (activeTag === "INPUT" || activeTag === "SELECT" || activeTag === "BUTTON") {
         return;
@@ -459,9 +596,10 @@ class KeybrApp {
     });
 
     this.hiddenInput.addEventListener("blur", () => {
+      if (this.isAnyModalOpen()) return;
       const activeTag = document.activeElement ? document.activeElement.tagName : "";
-      // Don't dim the typing area while user is interacting with bookmark form
-      if (this.mode === "bookmarks" && (activeTag === "INPUT" || activeTag === "BUTTON")) {
+      // Don't dim the typing area while user is interacting with bookmark form/sidebar
+      if (activeTag === "INPUT" || activeTag === "BUTTON" || activeTag === "SELECT") {
         return;
       }
       if (this.lessonText) {
@@ -525,6 +663,9 @@ class KeybrApp {
     this.practiceOnlyRowCurrent.classList.toggle("hidden", mode !== "practice");
     this.bookmarksPanel.classList.toggle("hidden", mode !== "bookmarks");
     this.rabbitHoleDeck.classList.toggle("hidden", mode !== "bookmarks");
+    if (mode !== "bookmarks") {
+      this.imageArtifactsDeck.classList.add("hidden");
+    }
 
     if (mode === "practice") {
       this.checkpointBanner.classList.add("hidden");
@@ -537,8 +678,9 @@ class KeybrApp {
         this.focusInput();
       } else {
         this.lessonText = "";
-        this.textBuffer.innerHTML = `<span class="rabbithole-empty">Paste any article URL above or click "Example: Stop Making TUIs" to begin your Bookmark Quest.</span>`;
+        this.textBuffer.innerHTML = `<span class="rabbithole-empty">Paste a Web, X, or PDF URL above or pick an example source to begin your Bookmark Quest.</span>`;
         this.focusOverlay.classList.add("hidden");
+        this.imageArtifactsDeck.classList.add("hidden");
       }
     }
   }
@@ -578,6 +720,10 @@ class KeybrApp {
       });
       this.sse.addEventListener("bookmark:created", (e) => {
         const payload = JSON.parse(e.data);
+        if (payload.fileTree) {
+          this.fileTree = payload.fileTree;
+          this.renderExplorerTree();
+        }
         if (payload.state) {
           this.bookmarks = payload.state.bookmarks || this.bookmarks;
           this.updateStateView(payload.state);
@@ -591,6 +737,43 @@ class KeybrApp {
           this.updateStateView(payload.state);
           if (this.mode === "bookmarks") this.renderBookmarkList();
         }
+        this.refreshFileTree();
+      });
+      this.sse.addEventListener("folder:updated", (e) => {
+        const payload = JSON.parse(e.data);
+        if (payload.folders) {
+          this.folders = payload.folders;
+          this.renderFolderSelectors();
+        }
+        if (payload.fileTree) {
+          this.fileTree = payload.fileTree;
+          this.renderExplorerTree();
+        }
+        if (payload.state) {
+          this.bookmarks = payload.state.bookmarks || this.bookmarks;
+          this.updateStateView(payload.state);
+          if (this.mode === "bookmarks") this.renderBookmarkList();
+        }
+      });
+      this.sse.addEventListener("bookmark:updated", (e) => {
+        const payload = JSON.parse(e.data);
+        if (payload.fileTree) {
+          this.fileTree = payload.fileTree;
+          this.renderExplorerTree();
+        }
+        if (payload.state) {
+          this.bookmarks = payload.state.bookmarks || this.bookmarks;
+          this.updateStateView(payload.state);
+          if (this.mode === "bookmarks") this.renderBookmarkList();
+        }
+      });
+      this.sse.addEventListener("image:inspected", (e) => {
+        const payload = JSON.parse(e.data);
+        if (payload.fileTree) {
+          this.fileTree = payload.fileTree;
+          this.renderExplorerTree();
+        }
+        if (payload.state) this.updateStateView(payload.state);
       });
     } catch (err) {
       console.warn("SSE connection error:", err);
@@ -609,6 +792,348 @@ class KeybrApp {
     }
   }
 
+  // ==================== VS CODE FILE EXPLORER & FOLDERS ====================
+
+  async refreshFileTree() {
+    try {
+      const res = await fetch("/api/folders");
+      if (!res.ok) return;
+      const data = await res.json();
+      if (Array.isArray(data.folders)) {
+        this.folders = data.folders;
+        this.renderFolderSelectors();
+      }
+      if (Array.isArray(data.fileTree)) {
+        this.fileTree = data.fileTree;
+        this.renderExplorerTree();
+      }
+    } catch (err) {
+      console.error("Failed to refresh file tree:", err);
+    }
+  }
+
+  renderFolderSelectors() {
+    const folders = this.folders && this.folders.length > 0 ? this.folders : ["Inbox"];
+    const current = this.bookmarkFolderSelect.value || "Inbox";
+    this.bookmarkFolderSelect.innerHTML = folders
+      .map((f) => `<option value="${this.escapeAttr(f)}">${this.escapeHTML(f)}</option>`)
+      .join("");
+    if (folders.includes(current)) {
+      this.bookmarkFolderSelect.value = current;
+    }
+  }
+
+  sourceIcon(sourceType) {
+    if (sourceType === "x") return "𝕏";
+    if (sourceType === "pdf") return "📑";
+    return "🌐";
+  }
+
+  renderExplorerTree() {
+    this.explorerTree.innerHTML = "";
+    const tree = this.fileTree || [];
+    if (tree.length === 0) {
+      this.explorerTree.innerHTML = `<div class="tree-empty-folder">No folders yet.</div>`;
+      return;
+    }
+
+    tree.forEach((folderNode) => {
+      const group = document.createElement("div");
+      group.className = "tree-folder-group";
+      group.setAttribute("data-testid", "explorer-folder");
+      group.setAttribute("data-folder-name", folderNode.name);
+
+      const isCollapsed = this.collapsedFolders.has(folderNode.name);
+
+      const row = document.createElement("div");
+      row.className = "tree-folder-row";
+
+      const folderBtn = document.createElement("button");
+      folderBtn.type = "button";
+      folderBtn.className = "tree-folder-btn";
+      folderBtn.setAttribute("data-testid", `explorer-folder-toggle-${folderNode.name}`);
+      folderBtn.innerHTML = `
+        <span>${isCollapsed ? "▸" : "▾"}</span>
+        <span>📁</span>
+        <span>${this.escapeHTML(folderNode.name)}</span>
+        <span class="tree-folder-count">${(folderNode.files || []).length}</span>
+      `;
+      folderBtn.addEventListener("click", () => {
+        if (this.collapsedFolders.has(folderNode.name)) {
+          this.collapsedFolders.delete(folderNode.name);
+        } else {
+          this.collapsedFolders.add(folderNode.name);
+        }
+        this.renderExplorerTree();
+      });
+      row.appendChild(folderBtn);
+
+      if (folderNode.name !== "Inbox") {
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.className = "bookmark-card-delete";
+        delBtn.title = `Delete folder "${folderNode.name}"`;
+        delBtn.textContent = "×";
+        delBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          this.deleteFolder(folderNode.name);
+        });
+        row.appendChild(delBtn);
+      }
+
+      group.appendChild(row);
+
+      if (!isCollapsed) {
+        const filesWrap = document.createElement("div");
+        filesWrap.className = "tree-folder-files";
+        const files = folderNode.files || [];
+        if (files.length === 0) {
+          filesWrap.innerHTML = `<span class="tree-empty-folder">(empty)</span>`;
+        } else {
+          files.forEach((f) => {
+            const fileBtn = document.createElement("button");
+            fileBtn.type = "button";
+            const isActive = this.activeBookmark && this.activeBookmark.id === f.bookmarkId;
+            fileBtn.className = `tree-file-btn${isActive ? " active" : ""}`;
+            fileBtn.setAttribute("data-testid", "explorer-file");
+            fileBtn.setAttribute("data-bookmark-id", f.bookmarkId);
+            fileBtn.title = `View written output: ${f.path}`;
+            fileBtn.innerHTML = `
+              <span>${this.sourceIcon(f.sourceType)}</span>
+              <span class="tree-file-name">${this.escapeHTML(f.name)}</span>
+              <span class="tree-file-pct">${f.progressPercent}%</span>
+            `;
+            fileBtn.addEventListener("click", () => this.openOutputViewer(f.bookmarkId));
+            filesWrap.appendChild(fileBtn);
+          });
+        }
+        group.appendChild(filesWrap);
+      }
+
+      this.explorerTree.appendChild(group);
+    });
+  }
+
+  async createFolder(name) {
+    try {
+      const res = await fetch("/api/folders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name }),
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.folders) {
+        this.folders = data.folders;
+        this.renderFolderSelectors();
+        this.bookmarkFolderSelect.value = data.name || name;
+      }
+      if (data.fileTree) {
+        this.fileTree = data.fileTree;
+        this.renderExplorerTree();
+      }
+      if (this.mode === "bookmarks") this.renderBookmarkList();
+    } catch (err) {
+      console.error("Failed to create folder:", err);
+    }
+  }
+
+  async deleteFolder(name) {
+    try {
+      const res = await fetch(`/api/folders/${encodeURIComponent(name)}`, { method: "DELETE" });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.folders) {
+        this.folders = data.folders;
+        this.renderFolderSelectors();
+      }
+      if (data.fileTree) {
+        this.fileTree = data.fileTree;
+        this.renderExplorerTree();
+      }
+      if (data.state) {
+        this.bookmarks = data.state.bookmarks || this.bookmarks;
+        this.updateStateView(data.state);
+        if (this.mode === "bookmarks") this.renderBookmarkList();
+      }
+    } catch (err) {
+      console.error("Failed to delete folder:", err);
+    }
+  }
+
+  async moveBookmarkFolder(bookmarkID, folder) {
+    try {
+      const res = await fetch(`/api/bookmarks/${encodeURIComponent(bookmarkID)}/folder`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ folder }),
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.state) {
+        this.bookmarks = data.state.bookmarks || this.bookmarks;
+        this.updateStateView(data.state);
+      }
+      if (data.bookmark && this.activeBookmark && this.activeBookmark.id === data.bookmark.id) {
+        this.activeBookmark = data.bookmark;
+      }
+      if (data.fileTree) {
+        this.fileTree = data.fileTree;
+        this.renderExplorerTree();
+      }
+      this.renderBookmarkList();
+    } catch (err) {
+      console.error("Failed to move bookmark:", err);
+    }
+  }
+
+  async updateBookmarkTags(bookmarkID, opts = {}) {
+    try {
+      const res = await fetch(`/api/bookmarks/${encodeURIComponent(bookmarkID)}/tags`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(opts),
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.state) {
+        this.bookmarks = data.state.bookmarks || this.bookmarks;
+        this.updateStateView(data.state);
+      }
+      if (data.bookmark && this.activeBookmark && this.activeBookmark.id === data.bookmark.id) {
+        this.activeBookmark = data.bookmark;
+      }
+      if (data.fileTree) {
+        this.fileTree = data.fileTree;
+        this.renderExplorerTree();
+      }
+      this.renderBookmarkList();
+    } catch (err) {
+      console.error("Failed to update tags:", err);
+    }
+  }
+
+  async openOutputViewer(bookmarkID) {
+    try {
+      const res = await fetch(`/api/bookmarks/${encodeURIComponent(bookmarkID)}/output`);
+      if (!res.ok) return;
+      const data = await res.json();
+      this.activeOutputBookmarkId = bookmarkID;
+      this.outputFilePath.textContent = data.path;
+      this.outputFileContent.textContent = data.content;
+      this.outputViewerModal.classList.remove("hidden");
+    } catch (err) {
+      console.error("Failed to open output file:", err);
+    }
+  }
+
+  closeOutputViewer() {
+    this.outputViewerModal.classList.add("hidden");
+    this.activeOutputBookmarkId = null;
+  }
+
+  // ==================== VISUAL ARTIFACTS (IMAGE GAMEOLOGY) ====================
+
+  renderImageArtifactsDeck(cp) {
+    const imgs = (cp && cp.images) ? cp.images : [];
+    if (this.mode !== "bookmarks" || imgs.length === 0) {
+      this.imageArtifactsDeck.classList.add("hidden");
+      this.imageArtifactsGrid.innerHTML = "";
+      return;
+    }
+
+    this.imageArtifactsDeck.classList.remove("hidden");
+    const inspectedCount = imgs.filter((im) => im.inspected).length;
+    this.imageArtifactsSummary.textContent = `${inspectedCount}/${imgs.length} visual artifacts collected in "${cp.title}" (+25 XP each)`;
+
+    this.imageArtifactsGrid.innerHTML = "";
+    imgs.forEach((im) => {
+      const card = document.createElement("div");
+      card.className = `image-artifact-card${im.inspected ? " inspected" : ""}`;
+      card.setAttribute("data-testid", "image-artifact-card");
+      card.setAttribute("data-image-id", im.id);
+
+      const badgeText = im.inspected ? "Collected ✓" : "Uninspected Relic";
+      const btnText = im.inspected ? "View Artifact ✓" : "Inspect & Claim (+25 XP)";
+
+      card.innerHTML = `
+        <div class="artifact-thumb-wrap" title="Click to inspect full image">
+          <img src="${this.escapeAttr(im.url)}" alt="${this.escapeAttr(im.alt)}" loading="lazy" />
+          <span class="artifact-badge" data-testid="image-artifact-status">${badgeText}</span>
+        </div>
+        <div class="artifact-meta">
+          <div class="artifact-alt" title="${this.escapeAttr(im.alt)}">${this.escapeHTML(im.alt)}</div>
+          ${im.note ? `<div class="artifact-note-preview">"${this.escapeHTML(im.note)}"</div>` : ""}
+        </div>
+        <button type="button" class="btn-inspect-image" data-testid="btn-inspect-image">${btnText}</button>
+      `;
+
+      const openFn = () => this.openImageLightbox(im);
+      card.querySelector(".artifact-thumb-wrap").addEventListener("click", openFn);
+      card.querySelector(".btn-inspect-image").addEventListener("click", openFn);
+
+      this.imageArtifactsGrid.appendChild(card);
+    });
+  }
+
+  openImageLightbox(img) {
+    this.activeLightboxImage = img;
+    this.lightboxTitle.textContent = img.alt || "Visual Artifact";
+    this.lightboxImage.src = img.url;
+    this.lightboxImage.alt = img.alt || "";
+    this.lightboxCaption.textContent = img.caption || img.url;
+    this.imageNoteInput.value = img.note || "";
+    this.btnClaimImage.textContent = img.inspected
+      ? "✓ Save Observation Note"
+      : "✓ Inspect & Claim Artifact (+25 XP)";
+    this.imageLightboxModal.classList.remove("hidden");
+    this.imageNoteInput.focus();
+  }
+
+  closeImageLightbox() {
+    this.imageLightboxModal.classList.add("hidden");
+    this.activeLightboxImage = null;
+  }
+
+  async claimActiveLightboxImage() {
+    if (!this.activeBookmark || !this.activeLightboxImage) return;
+    const imgID = this.activeLightboxImage.id;
+    const note = this.imageNoteInput.value.trim();
+
+    try {
+      const res = await fetch(`/api/bookmarks/${encodeURIComponent(this.activeBookmark.id)}/image/inspect`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          checkpointIndex: this.activeBookmark.activeCheckpoint,
+          imageId: imgID,
+          note,
+        }),
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.newlyInspected) {
+        this.sound.playDiscoveryChime();
+      }
+      if (data.bookmark) {
+        this.activeBookmark = data.bookmark;
+      }
+      if (data.state) {
+        this.bookmarks = data.state.bookmarks || this.bookmarks;
+        this.updateStateView(data.state);
+      }
+      if (data.fileTree) {
+        this.fileTree = data.fileTree;
+        this.renderExplorerTree();
+      }
+      this.renderBookmarkList();
+      this.renderQuestHud();
+      this.closeImageLightbox();
+    } catch (err) {
+      console.error("Failed to inspect image artifact:", err);
+    }
+  }
+
   // ==================== BOOKMARKS, CHECKPOINTS & RABBIT HOLES ====================
 
   async refreshBookmarks() {
@@ -617,6 +1142,14 @@ class KeybrApp {
       if (!res.ok) return;
       const data = await res.json();
       this.bookmarks = data.bookmarks || [];
+      if (Array.isArray(data.folders)) {
+        this.folders = data.folders;
+        this.renderFolderSelectors();
+      }
+      if (Array.isArray(data.fileTree)) {
+        this.fileTree = data.fileTree;
+        this.renderExplorerTree();
+      }
       if (data.gamelogy) this.renderGamelogyHud(data.gamelogy);
 
       const targetId = (this.activeBookmark && this.bookmarks.some((b) => b.id === this.activeBookmark.id))
@@ -630,7 +1163,8 @@ class KeybrApp {
         this.breadcrumbs = [];
         this.renderBookmarkList();
         this.questHud.classList.add("hidden");
-        this.rabbitHoleGrid.innerHTML = `<span class="rabbithole-empty">No active quest yet. Scrape an article URL to uncover inline rabbit holes.</span>`;
+        this.imageArtifactsDeck.classList.add("hidden");
+        this.rabbitHoleGrid.innerHTML = `<span class="rabbithole-empty">No active quest yet. Scrape a Web, X, or PDF URL to uncover inline rabbit holes.</span>`;
       }
     } catch (err) {
       console.error("Failed to fetch bookmarks:", err);
@@ -639,7 +1173,7 @@ class KeybrApp {
 
   async scrapeBookmark(url, opts = {}) {
     const queueOnly = Boolean(opts.queueOnly);
-    this.setBookmarkStatus("Scraping HTML, building subtitle checkpoints, and mapping rabbit holes...", false);
+    this.setBookmarkStatus("Scraping source, building subtitle checkpoints, images & rabbit holes...", false);
     this.bookmarkScrapeBtn.disabled = true;
     this.bookmarkQueueBtn.disabled = true;
 
@@ -652,13 +1186,14 @@ class KeybrApp {
           parentId: opts.parentId || "",
           parentLabel: opts.parentLabel || "",
           rabbitHoleId: opts.rabbitHoleId || "",
+          folder: opts.folder || "",
           queueOnly,
         }),
       });
 
       const data = await res.json();
       if (!res.ok) {
-        this.setBookmarkStatus(data.error || "Failed to scrape article URL.", true);
+        this.setBookmarkStatus(data.error || "Failed to scrape URL.", true);
         return;
       }
 
@@ -667,13 +1202,16 @@ class KeybrApp {
         this.bookmarks = data.state.bookmarks || [];
         this.updateStateView(data.state);
       }
+      if (data.fileTree) {
+        this.fileTree = data.fileTree;
+        this.renderExplorerTree();
+      }
 
-      // Clear URL input so user can immediately add another bookmark
       this.bookmarkUrlInput.value = "";
 
       if (queueOnly && this.activeBookmark) {
         this.setBookmarkStatus(
-          `Added to library: "${scrapedBM.title}" — ${scrapedBM.checkpoints.length} checkpoints, ${scrapedBM.totalLinks} rabbit holes`,
+          `Added to "${scrapedBM.folder}": "${scrapedBM.title}" [${scrapedBM.sourceType}] — ${scrapedBM.checkpoints.length} checkpoints, ${scrapedBM.totalImages || 0} images`,
           false
         );
         this.renderBookmarkList();
@@ -685,7 +1223,7 @@ class KeybrApp {
       this.checkpointBanner.classList.add("hidden");
       const diveSuffix = opts.parentId ? ` (Dived to Depth ${this.activeBookmark.depth}, +50 Explorer XP!)` : "";
       this.setBookmarkStatus(
-        `Quest ready: "${this.activeBookmark.title}" — ${this.activeBookmark.checkpoints.length} checkpoints, ${this.activeBookmark.totalLinks} rabbit holes${diveSuffix}`,
+        `Quest ready [${this.activeBookmark.sourceType}]: "${this.activeBookmark.title}" — ${this.activeBookmark.checkpoints.length} checkpoints, ${this.activeBookmark.totalImages || 0} images, ${this.activeBookmark.totalLinks} rabbit holes${diveSuffix}`,
         false
       );
 
@@ -804,11 +1342,15 @@ class KeybrApp {
       this.libraryOverallStats.textContent = `${clearedCPs}/${totalCPs} checkpoints (${overallPct}%) · ★ ${totalStars}/${maxStars} · 🐇 ${discoveredLinks}/${totalLinks} links`;
     }
 
-    // Apply active filter
+    // Apply active filter (status, rabbit holes, or source tag web/x/pdf)
     const filtered = all.filter((bm) => {
       const cpLen = (bm.checkpoints || []).length;
       const cleared = bm.completedCount || 0;
       const isComplete = cpLen > 0 && cleared >= cpLen;
+      const src = bm.sourceType || "web";
+      if (this.bookmarkFilter.startsWith("source:")) {
+        return src === this.bookmarkFilter.slice("source:".length);
+      }
       switch (this.bookmarkFilter) {
         case "in_progress":
           return !isComplete;
@@ -824,7 +1366,7 @@ class KeybrApp {
     this.bookmarkList.innerHTML = "";
 
     if (all.length === 0) {
-      this.bookmarkList.innerHTML = `<div class="library-empty-state">Your bookmark library is empty. Paste any article URL above to start tracking your typing progress across links.</div>`;
+      this.bookmarkList.innerHTML = `<div class="library-empty-state">Your bookmark library is empty. Paste any Web, X, or PDF URL above to start tracking your typing progress across links.</div>`;
       return;
     }
 
@@ -834,6 +1376,7 @@ class KeybrApp {
     }
 
     const titleById = new Map(all.map((b) => [b.id, b.title]));
+    const folderOptions = (this.folders && this.folders.length > 0 ? this.folders : ["Inbox"]);
 
     filtered.forEach((bm) => {
       const cpLen = (bm.checkpoints || []).length;
@@ -844,6 +1387,10 @@ class KeybrApp {
       const isComplete = cpLen > 0 && cleared >= cpLen;
       const isInProgress = cleared > 0 && !isComplete;
       const isActive = Boolean(this.activeBookmark && this.activeBookmark.id === bm.id);
+      const srcType = bm.sourceType || "web";
+      const srcLabel = srcType === "x" ? "𝕏 x" : (srcType === "pdf" ? "📑 pdf" : "🌐 web");
+      const uselessTag = bm.uselessTag || "vibe-certified";
+      const customTags = (bm.tags || []).filter((t) => t !== srcType && t !== uselessTag);
 
       const statusLabel = isComplete ? "Completed 🏆" : (isInProgress ? "In Progress" : "Not Started");
       const statusCls = isComplete ? "completed" : (isInProgress ? "in-progress" : "");
@@ -857,6 +1404,15 @@ class KeybrApp {
       card.className = `bookmark-card${isActive ? " active" : ""}${isComplete ? " completed" : ""}`;
       card.setAttribute("data-testid", "bookmark-card");
       card.setAttribute("data-bookmark-id", bm.id);
+      card.setAttribute("data-source-type", srcType);
+
+      const folderSelectOpts = folderOptions
+        .map((f) => `<option value="${this.escapeAttr(f)}"${(bm.folder || "Inbox") === f ? " selected" : ""}>📁 ${this.escapeHTML(f)}</option>`)
+        .join("");
+
+      const customTagsHTML = customTags
+        .map((t) => `<span class="tag-pill custom-tag" data-testid="custom-tag">#${this.escapeHTML(t)}<button type="button" class="btn-tag-action" data-remove-tag="${this.escapeAttr(t)}" title="Remove tag">×</button></span>`)
+        .join("");
 
       card.innerHTML = `
         <div class="bookmark-card-top">
@@ -864,12 +1420,20 @@ class KeybrApp {
             <span class="bookmark-depth-tag">${this.escapeHTML(depthLabel)}</span>
             <span class="bookmark-status-pill ${statusCls}" data-testid="bookmark-card-status">${statusLabel}</span>
           </div>
-          <button type="button" class="bookmark-card-delete" data-testid="bookmark-delete-btn" title="Remove bookmark">×</button>
+          <div class="card-folder-row">
+            <select class="card-folder-select" data-testid="bookmark-move-folder" title="Move bookmark to folder">${folderSelectOpts}</select>
+            <button type="button" class="bookmark-card-delete" data-testid="bookmark-delete-btn" title="Remove bookmark">×</button>
+          </div>
         </div>
         <div class="bookmark-card-body">
           <div class="bookmark-card-title" data-testid="bookmark-card-title" title="${this.escapeAttr(bm.title)}">${this.escapeHTML(bm.title)}</div>
           <a class="bookmark-card-url" href="${this.escapeAttr(bm.url)}" target="_blank" rel="noopener noreferrer" title="${this.escapeAttr(bm.url)}">${this.escapeHTML(bm.url)}</a>
           ${parentTitle ? `<div class="bookmark-card-lineage">↳ rabbit hole from ${this.escapeHTML(parentTitle)}</div>` : ""}
+        </div>
+        <div class="bookmark-tags-row" data-testid="bookmark-tags">
+          <span class="tag-pill source-${this.escapeAttr(srcType)}" data-testid="source-tag">${srcLabel}</span>
+          <span class="tag-pill useless-tag" data-testid="useless-tag" title="Auto-assigned useless tag">✨ ${this.escapeHTML(uselessTag)}<button type="button" class="btn-tag-action" data-testid="btn-reroll-useless" title="Re-roll useless tag">🎲</button></span>
+          ${customTagsHTML}
         </div>
         <div class="card-progress-group">
           <div class="card-progress-row">
@@ -883,19 +1447,39 @@ class KeybrApp {
         <div class="bookmark-card-footer">
           <div class="bookmark-card-metrics">
             <span class="bookmark-card-stars" data-testid="bookmark-card-stars">★ ${bm.totalStars || 0}/${bm.maxStars || cpLen * 3}</span>
+            ${(bm.totalImages || 0) > 0 ? `<span data-testid="bookmark-card-images">🖼️ ${bm.inspectedImages || 0}/${bm.totalImages}</span>` : ""}
             <span>🐇 ${bm.discoveredLinks || 0}/${bm.totalLinks || 0}</span>
             <span>${bm.totalWords || 0}w</span>
           </div>
-          <button type="button" class="btn-card-open" data-testid="bookmark-open-btn">${actionLabel}</button>
+          <div class="card-actions-group">
+            <button type="button" class="btn-stage-nav" data-testid="bookmark-view-output-btn" title="View written Markdown output file">📄</button>
+            <button type="button" class="btn-card-open" data-testid="bookmark-open-btn">${actionLabel}</button>
+          </div>
         </div>
       `;
 
       card.querySelector(".btn-card-open").addEventListener("click", () => {
         this.openBookmark(bm.id);
       });
+      card.querySelector('[data-testid="bookmark-view-output-btn"]').addEventListener("click", () => {
+        this.openOutputViewer(bm.id);
+      });
       card.querySelector(".bookmark-card-delete").addEventListener("click", (e) => {
         e.stopPropagation();
         this.deleteBookmark(bm.id);
+      });
+      card.querySelector(".card-folder-select").addEventListener("change", (e) => {
+        this.moveBookmarkFolder(bm.id, e.target.value);
+      });
+      card.querySelector('[data-testid="btn-reroll-useless"]').addEventListener("click", (e) => {
+        e.stopPropagation();
+        this.updateBookmarkTags(bm.id, { rerollUseless: true });
+      });
+      card.querySelectorAll("[data-remove-tag]").forEach((btn) => {
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          this.updateBookmarkTags(bm.id, { remove: btn.getAttribute("data-remove-tag") });
+        });
       });
 
       this.bookmarkList.appendChild(card);
@@ -905,6 +1489,7 @@ class KeybrApp {
   renderQuestHud() {
     if (!this.activeBookmark) {
       this.questHud.classList.add("hidden");
+      this.imageArtifactsDeck.classList.add("hidden");
       return;
     }
     this.questHud.classList.remove("hidden");
@@ -964,7 +1549,7 @@ class KeybrApp {
       else if (nodeCP.completed) cls += " cleared";
       btn.className = cls;
       btn.setAttribute("data-testid", `checkpoint-node-${i}`);
-      btn.title = `${nodeCP.title} (${nodeCP.wordCount} words, ${nodeCP.rabbitHoles.length} rabbit holes)`;
+      btn.title = `${nodeCP.title} (${nodeCP.wordCount} words, ${(nodeCP.images || []).length} images, ${nodeCP.rabbitHoles.length} rabbit holes)`;
 
       const icon = nodeCP.completed ? "🔥" : (i === activeIdx ? "◉" : "○");
       const starsStr = nodeCP.stars > 0 ? ` ${"★".repeat(nodeCP.stars)}` : "";
@@ -974,7 +1559,8 @@ class KeybrApp {
       this.checkpointMap.appendChild(btn);
     }
 
-    // 4. Rabbit Holes Portal Deck for active checkpoint
+    // 4. Visual Artifacts Deck (Images) + Rabbit Holes Portal Deck
+    this.renderImageArtifactsDeck(cp);
     this.renderRabbitHolesDeck(cp);
   }
 
@@ -1383,6 +1969,7 @@ class KeybrApp {
         }
         this.renderBookmarkList();
         this.renderQuestHud();
+        this.refreshFileTree();
 
         // Show Gamelogy Checkpoint Cleared Banner
         const sum = data.summary;
@@ -1479,6 +2066,11 @@ class KeybrApp {
 
     if (state.gamelogy) {
       this.renderGamelogyHud(state.gamelogy);
+    }
+
+    if (Array.isArray(state.folders) && state.folders.length > 0) {
+      this.folders = state.folders;
+      this.renderFolderSelectors();
     }
 
     if (Array.isArray(state.bookmarks)) {

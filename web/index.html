@@ -13,6 +13,10 @@
   <!-- Top App Navigation -->
   <header class="app-header">
     <div class="header-left">
+      <button type="button" class="btn-explorer-toggle" id="btnToggleExplorer" data-testid="btn-toggle-explorer" title="Toggle File Explorer (⌘B / Ctrl+B)">
+        <span class="explorer-toggle-icon">▤</span>
+        <span class="explorer-kbd">⌘B</span>
+      </button>
       <div class="brand">
         <span class="brand-icon">⌨</span>
         <span class="brand-title">keybr</span>
@@ -55,240 +59,350 @@
     </div>
   </header>
 
-  <!-- Main Practice Viewport -->
-  <main class="practice-container">
-    <div class="practice-card">
-
-      <!-- 1. Top Metrics & Letter Progression Panel (Practice Mode) -->
-      <section class="metrics-panel" id="practiceMetricsPanel">
-        <!-- Row 1: Real-time Lesson Metrics -->
-        <div class="metrics-row">
-          <span class="panel-label">Metrics:</span>
-          <div class="metrics-values">
-            <span class="metric-item" title="Typing speed in the last lesson">
-              <span class="metric-name">Speed:</span>
-              <strong class="metric-val" id="metricSpeed" data-testid="metric-speed">0.0wpm</strong>
-              <span class="metric-delta" id="metricSpeedDelta">(0.0wpm)</span>
-            </span>
-            <span class="metric-item" title="Accuracy percentage in the last lesson">
-              <span class="metric-name">Accuracy:</span>
-              <strong class="metric-val" id="metricAccuracy" data-testid="metric-accuracy">0%</strong>
-              <span class="metric-delta" id="metricAccuracyDelta">(0%)</span>
-            </span>
-            <span class="metric-item" title="Score of the last lesson">
-              <span class="metric-name">Score:</span>
-              <strong class="metric-val" id="metricScore" data-testid="metric-score">0</strong>
-              <span class="metric-delta" id="metricScoreDelta">(0)</span>
-            </span>
-          </div>
+  <!-- App Workspace Shell: VS Code Explorer Sidebar + Main Practice Viewport -->
+  <div class="app-workspace">
+    <!-- VS Code-style File Explorer Sidebar (toggled with Cmd+B / Ctrl+B) -->
+    <aside class="vscode-explorer hidden" id="vscodeExplorer" data-testid="vscode-explorer" aria-label="Bookmark Library File Explorer">
+      <div class="explorer-header">
+        <span class="explorer-heading">EXPLORER · LIBRARY</span>
+        <div class="explorer-header-actions">
+          <button type="button" class="explorer-icon-btn" id="btnNewFolder" data-testid="btn-new-folder" title="New Bookmark Folder">+ Folder</button>
+          <button type="button" class="explorer-icon-btn" id="btnCloseExplorer" title="Close Explorer (⌘B)">×</button>
         </div>
+      </div>
 
-        <!-- Row 2: All Keys Progression Strip -->
-        <div class="metrics-row" id="practiceOnlyRowKeys">
-          <span class="panel-label">All keys:</span>
-          <div class="keys-strip" id="keysStrip" data-testid="keys-strip"></div>
-        </div>
+      <!-- Inline New Folder Form -->
+      <form class="new-folder-form hidden" id="newFolderForm" data-testid="new-folder-form">
+        <input
+          type="text"
+          class="new-folder-input"
+          id="newFolderInput"
+          data-testid="new-folder-input"
+          placeholder="Folder name (e.g. Papers)"
+          maxlength="40"
+          required
+        />
+        <button type="submit" class="btn-quest-primary btn-sm" id="btnCreateFolderConfirm" data-testid="btn-create-folder-confirm">Add</button>
+      </form>
 
-        <!-- Row 3: Current Target Key & Calibration Status -->
-        <div class="metrics-row" id="practiceOnlyRowCurrent">
-          <span class="panel-label">Current key:</span>
-          <div class="current-key-wrapper">
-            <span class="current-key-badge" id="currentKeyBadge" data-testid="current-key-badge">E</span>
-            <span class="calibration-status" id="calibrationStatus" data-testid="calibration-status">Not calibrated, need more samples.</span>
-          </div>
-        </div>
+      <!-- Folder -> Written Output .md File Tree -->
+      <div class="explorer-tree" id="explorerTree" data-testid="explorer-tree"></div>
 
-        <!-- Row 4: Accuracy Streak -->
-        <div class="metrics-row">
-          <span class="panel-label">Accuracy:</span>
-          <div class="streak-wrapper">
-            <span class="streak-text" id="accuracyStreakText" data-testid="accuracy-streak">No accuracy streaks.</span>
-          </div>
-        </div>
+      <div class="explorer-footer">
+        <span>Press <kbd>⌘B</kbd> / <kbd>Ctrl+B</kbd> to toggle</span>
+      </div>
+    </aside>
 
-        <!-- Row 5: Daily Goal Progress Bar -->
-        <div class="metrics-row">
-          <span class="panel-label">Daily goal:</span>
-          <div class="daily-goal-wrapper">
-            <div class="daily-goal-track">
-              <div class="daily-goal-fill" id="dailyGoalFill" data-testid="daily-goal-fill" style="width: 0%;"></div>
+    <!-- Main Practice Viewport -->
+    <main class="practice-container">
+      <div class="practice-card">
+
+        <!-- 1. Top Metrics & Letter Progression Panel (Practice Mode) -->
+        <section class="metrics-panel" id="practiceMetricsPanel">
+          <!-- Row 1: Real-time Lesson Metrics -->
+          <div class="metrics-row">
+            <span class="panel-label">Metrics:</span>
+            <div class="metrics-values">
+              <span class="metric-item" title="Typing speed in the last lesson">
+                <span class="metric-name">Speed:</span>
+                <strong class="metric-val" id="metricSpeed" data-testid="metric-speed">0.0wpm</strong>
+                <span class="metric-delta" id="metricSpeedDelta">(0.0wpm)</span>
+              </span>
+              <span class="metric-item" title="Accuracy percentage in the last lesson">
+                <span class="metric-name">Accuracy:</span>
+                <strong class="metric-val" id="metricAccuracy" data-testid="metric-accuracy">0%</strong>
+                <span class="metric-delta" id="metricAccuracyDelta">(0%)</span>
+              </span>
+              <span class="metric-item" title="Score of the last lesson">
+                <span class="metric-name">Score:</span>
+                <strong class="metric-val" id="metricScore" data-testid="metric-score">0</strong>
+                <span class="metric-delta" id="metricScoreDelta">(0)</span>
+              </span>
             </div>
-            <span class="daily-goal-text" id="dailyGoalText" data-testid="daily-goal-text">0% / 30 minutes</span>
           </div>
-        </div>
-      </section>
 
-      <!-- 1b. Bookmark Library, Quests, Checkpoints & Rabbit Holes Panel (Bookmarks Mode) -->
-      <section class="bookmarks-panel hidden" id="bookmarksPanel" data-testid="bookmarks-panel">
-        <!-- Scrape / Add URL Bar -->
-        <form class="bookmark-ingest-bar" id="bookmarkForm" data-testid="bookmark-form">
-          <input
-            type="url"
-            class="bookmark-url-input"
-            id="bookmarkUrlInput"
-            data-testid="bookmark-url-input"
-            placeholder="Paste an article URL to add to your bookmarks..."
-            required
-          />
-          <button type="submit" class="btn-quest-primary" id="bookmarkScrapeBtn" data-testid="bookmark-scrape-btn">
-            Add &amp; Start
-          </button>
-          <button type="button" class="btn-quest-secondary" id="bookmarkQueueBtn" data-testid="bookmark-queue-btn" title="Save link to your bookmark library without switching away">
-            + Add to Queue
-          </button>
-          <button type="button" class="btn-quest-example" id="bookmarkExampleBtn" data-testid="bookmark-example-btn" title="Load example: Stop Making TUIs">
-            Example: Stop Making TUIs
-          </button>
-        </form>
-        <div class="bookmark-status" id="bookmarkStatus" data-testid="bookmark-status" aria-live="polite"></div>
+          <!-- Row 2: All Keys Progression Strip -->
+          <div class="metrics-row" id="practiceOnlyRowKeys">
+            <span class="panel-label">All keys:</span>
+            <div class="keys-strip" id="keysStrip" data-testid="keys-strip"></div>
+          </div>
 
-        <!-- Bookmark Library Section: All Saved Links & Overall Progress -->
-        <div class="bookmark-library" id="bookmarkLibrary" data-testid="bookmark-library">
-          <div class="library-header">
-            <div class="library-title-group">
-              <h2 class="library-title">Bookmark Library</h2>
-              <span class="library-overview" id="bookmarksOverview" data-testid="bookmarks-overview">0 links saved</span>
+          <!-- Row 3: Current Target Key & Calibration Status -->
+          <div class="metrics-row" id="practiceOnlyRowCurrent">
+            <span class="panel-label">Current key:</span>
+            <div class="current-key-wrapper">
+              <span class="current-key-badge" id="currentKeyBadge" data-testid="current-key-badge">E</span>
+              <span class="calibration-status" id="calibrationStatus" data-testid="calibration-status">Not calibrated, need more samples.</span>
             </div>
-            <div class="library-controls">
-              <div class="library-filters" id="bookmarkFilters" data-testid="bookmark-filters" role="group" aria-label="Filter bookmarks">
-                <button type="button" class="filter-chip active" data-filter="all" data-testid="filter-all">All</button>
-                <button type="button" class="filter-chip" data-filter="in_progress" data-testid="filter-in-progress">In Progress</button>
-                <button type="button" class="filter-chip" data-filter="completed" data-testid="filter-completed">Completed</button>
-                <button type="button" class="filter-chip" data-filter="rabbit_holes" data-testid="filter-rabbit-holes">Rabbit Holes</button>
+          </div>
+
+          <!-- Row 4: Accuracy Streak -->
+          <div class="metrics-row">
+            <span class="panel-label">Accuracy:</span>
+            <div class="streak-wrapper">
+              <span class="streak-text" id="accuracyStreakText" data-testid="accuracy-streak">No accuracy streaks.</span>
+            </div>
+          </div>
+
+          <!-- Row 5: Daily Goal Progress Bar -->
+          <div class="metrics-row">
+            <span class="panel-label">Daily goal:</span>
+            <div class="daily-goal-wrapper">
+              <div class="daily-goal-track">
+                <div class="daily-goal-fill" id="dailyGoalFill" data-testid="daily-goal-fill" style="width: 0%;"></div>
               </div>
-              <button type="button" class="btn-stage-nav" id="btnToggleLibrary" data-testid="toggle-library-btn">
-                Hide List
+              <span class="daily-goal-text" id="dailyGoalText" data-testid="daily-goal-text">0% / 30 minutes</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- 1b. Bookmark Library, Quests, Checkpoints & Rabbit Holes Panel (Bookmarks Mode) -->
+        <section class="bookmarks-panel hidden" id="bookmarksPanel" data-testid="bookmarks-panel">
+          <!-- Scrape / Add URL Bar (Web, X, PDF) -->
+          <form class="bookmark-ingest-bar" id="bookmarkForm" data-testid="bookmark-form">
+            <input
+              type="url"
+              class="bookmark-url-input"
+              id="bookmarkUrlInput"
+              data-testid="bookmark-url-input"
+              placeholder="Paste a Web, X post, or PDF URL..."
+              required
+            />
+            <select class="bookmark-folder-select" id="bookmarkFolderSelect" data-testid="bookmark-folder-select" title="Destination folder">
+              <option value="Inbox">Inbox</option>
+            </select>
+            <button type="submit" class="btn-quest-primary" id="bookmarkScrapeBtn" data-testid="bookmark-scrape-btn">
+              Add &amp; Start
+            </button>
+            <button type="button" class="btn-quest-secondary" id="bookmarkQueueBtn" data-testid="bookmark-queue-btn" title="Save link to your bookmark library without switching away">
+              + Add to Queue
+            </button>
+          </form>
+
+          <!-- Multi-Source Quick Examples Strip -->
+          <div class="example-sources-strip">
+            <span class="examples-label">Try sources:</span>
+            <button type="button" class="btn-quest-example btn-sm" id="bookmarkExampleBtn" data-testid="bookmark-example-btn">
+              🌐 Stop Making TUIs
+            </button>
+            <button type="button" class="btn-quest-example btn-sm" id="bookmarkExampleXBtn" data-testid="bookmark-example-x-btn">
+              𝕏 Dan Hollick (P=NP)
+            </button>
+            <button type="button" class="btn-quest-example btn-sm" id="bookmarkExamplePdfBtn" data-testid="bookmark-example-pdf-btn">
+              📑 Brooks 86-020.pdf
+            </button>
+          </div>
+          <div class="bookmark-status" id="bookmarkStatus" data-testid="bookmark-status" aria-live="polite"></div>
+
+          <!-- Bookmark Library Section: All Saved Links, Source Tags & Progress -->
+          <div class="bookmark-library" id="bookmarkLibrary" data-testid="bookmark-library">
+            <div class="library-header">
+              <div class="library-title-group">
+                <h2 class="library-title">Bookmark Library</h2>
+                <span class="library-overview" id="bookmarksOverview" data-testid="bookmarks-overview">0 links saved</span>
+              </div>
+              <div class="library-controls">
+                <div class="library-filters" id="bookmarkFilters" data-testid="bookmark-filters" role="group" aria-label="Filter bookmarks">
+                  <button type="button" class="filter-chip active" data-filter="all" data-testid="filter-all">All</button>
+                  <button type="button" class="filter-chip" data-filter="in_progress" data-testid="filter-in-progress">In Progress</button>
+                  <button type="button" class="filter-chip" data-filter="completed" data-testid="filter-completed">Completed</button>
+                  <button type="button" class="filter-chip" data-filter="rabbit_holes" data-testid="filter-rabbit-holes">Rabbit Holes</button>
+                  <button type="button" class="filter-chip" data-filter="source:web" data-testid="filter-web">🌐 Web</button>
+                  <button type="button" class="filter-chip" data-filter="source:x" data-testid="filter-x">𝕏 X</button>
+                  <button type="button" class="filter-chip" data-filter="source:pdf" data-testid="filter-pdf">📑 PDF</button>
+                </div>
+                <button type="button" class="btn-stage-nav" id="btnToggleLibrary" data-testid="toggle-library-btn">
+                  Hide List
+                </button>
+              </div>
+            </div>
+
+            <!-- Overall Aggregate Progress Bar -->
+            <div class="library-overall-bar hidden" id="libraryOverallBar" data-testid="library-overall-bar">
+              <div class="library-progress-track">
+                <div class="library-progress-fill" id="libraryOverallFill" style="inline-size: 0%;"></div>
+              </div>
+              <span class="library-overall-stats" id="libraryOverallStats" data-testid="library-overall-stats"></span>
+            </div>
+
+            <!-- All Bookmark Link Cards -->
+            <div class="bookmark-list" id="bookmarkList" data-testid="bookmark-list"></div>
+          </div>
+
+          <!-- Active Quest HUD: Breadcrumbs + Checkpoint Stage Map -->
+          <div class="quest-hud hidden" id="questHud" data-testid="quest-hud">
+            <!-- Rabbit Hole Depth Breadcrumbs -->
+            <div class="rabbithole-breadcrumbs" id="rabbitHoleBreadcrumbs" data-testid="rabbithole-breadcrumbs"></div>
+
+            <!-- Active Checkpoint Header & Stage Trail -->
+            <div class="checkpoint-header">
+              <div class="checkpoint-meta">
+                <span class="checkpoint-stage-pill" id="checkpointStagePill" data-testid="checkpoint-stage-pill">Checkpoint 1 / 1</span>
+                <h2 class="checkpoint-title" id="checkpointTitle" data-testid="checkpoint-title">Select a bookmark</h2>
+                <span class="checkpoint-xp-pill" id="checkpointXpPill" data-testid="checkpoint-xp-pill">+0 XP</span>
+              </div>
+              <div class="checkpoint-nav-controls">
+                <button type="button" class="btn-stage-nav" id="btnPrevCheckpoint" data-testid="btn-prev-checkpoint" title="Previous Checkpoint">← Prev</button>
+                <button type="button" class="btn-stage-nav" id="btnNextCheckpoint" data-testid="btn-next-checkpoint" title="Next Checkpoint">Next →</button>
+              </div>
+            </div>
+
+            <!-- Checkpoint Bonfire Map -->
+            <div class="checkpoint-map" id="checkpointMap" data-testid="checkpoint-map"></div>
+
+            <!-- Checkpoint Cleared Celebration Banner -->
+            <div class="checkpoint-banner hidden" id="checkpointBanner" data-testid="checkpoint-banner">
+              <div class="banner-main">
+                <span class="banner-stars" id="bannerStars" data-testid="banner-stars">★★★</span>
+                <strong id="bannerHeading">Checkpoint Cleared!</strong>
+                <span class="banner-xp" id="bannerXp" data-testid="banner-xp">+100 XP</span>
+                <span class="banner-badges" id="bannerBadges" data-testid="banner-badges"></span>
+              </div>
+              <button type="button" class="btn-quest-primary btn-sm" id="btnBannerNext" data-testid="btn-banner-next">
+                Continue →
               </button>
             </div>
           </div>
+        </section>
 
-          <!-- Overall Aggregate Progress Bar -->
-          <div class="library-overall-bar hidden" id="libraryOverallBar" data-testid="library-overall-bar">
-            <div class="library-progress-track">
-              <div class="library-progress-fill" id="libraryOverallFill" style="inline-size: 0%;"></div>
-            </div>
-            <span class="library-overall-stats" id="libraryOverallStats" data-testid="library-overall-stats"></span>
+        <!-- 2. Interactive Typing Text Area -->
+        <section class="typing-section" id="typingSection">
+          <div class="hidden-input-box">
+            <textarea id="hiddenInput" data-testid="hidden-input" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off" autofocus></textarea>
           </div>
 
-          <!-- All Bookmark Link Cards -->
-          <div class="bookmark-list" id="bookmarkList" data-testid="bookmark-list"></div>
-        </div>
-
-        <!-- Active Quest HUD: Breadcrumbs + Checkpoint Stage Map -->
-        <div class="quest-hud hidden" id="questHud" data-testid="quest-hud">
-          <!-- Rabbit Hole Depth Breadcrumbs -->
-          <div class="rabbithole-breadcrumbs" id="rabbitHoleBreadcrumbs" data-testid="rabbithole-breadcrumbs"></div>
-
-          <!-- Active Checkpoint Header & Stage Trail -->
-          <div class="checkpoint-header">
-            <div class="checkpoint-meta">
-              <span class="checkpoint-stage-pill" id="checkpointStagePill" data-testid="checkpoint-stage-pill">Checkpoint 1 / 1</span>
-              <h2 class="checkpoint-title" id="checkpointTitle" data-testid="checkpoint-title">Select a bookmark</h2>
-              <span class="checkpoint-xp-pill" id="checkpointXpPill" data-testid="checkpoint-xp-pill">+0 XP</span>
-            </div>
-            <div class="checkpoint-nav-controls">
-              <button type="button" class="btn-stage-nav" id="btnPrevCheckpoint" data-testid="btn-prev-checkpoint" title="Previous Checkpoint">← Prev</button>
-              <button type="button" class="btn-stage-nav" id="btnNextCheckpoint" data-testid="btn-next-checkpoint" title="Next Checkpoint">Next →</button>
+          <div class="focus-overlay hidden" id="focusOverlay" data-testid="focus-overlay">
+            <div class="focus-prompt">
+              <span class="focus-icon">🖱</span>
+              <span>Click here or press any key to focus</span>
             </div>
           </div>
 
-          <!-- Checkpoint Bonfire Map -->
-          <div class="checkpoint-map" id="checkpointMap" data-testid="checkpoint-map"></div>
+          <div class="text-display-buffer" id="textBuffer" data-testid="text-buffer" dir="ltr"></div>
+        </section>
 
-          <!-- Checkpoint Cleared Celebration Banner -->
-          <div class="checkpoint-banner hidden" id="checkpointBanner" data-testid="checkpoint-banner">
-            <div class="banner-main">
-              <span class="banner-stars" id="bannerStars" data-testid="banner-stars">★★★</span>
-              <strong id="bannerHeading">Checkpoint Cleared!</strong>
-              <span class="banner-xp" id="bannerXp" data-testid="banner-xp">+100 XP</span>
-              <span class="banner-badges" id="bannerBadges" data-testid="banner-badges"></span>
+        <!-- 2a. Gameology Visual Artifacts Deck (Images in the active checkpoint) -->
+        <section class="image-artifacts-deck hidden" id="imageArtifactsDeck" data-testid="image-artifacts-deck">
+          <div class="deck-header">
+            <div class="deck-title-group">
+              <span class="deck-icon">🖼️</span>
+              <h3 class="deck-title artifact-title">Visual Artifacts</h3>
+              <span class="deck-subtitle" id="imageArtifactsSummary" data-testid="image-artifacts-summary">Inspect images in this checkpoint (+25 XP each)</span>
             </div>
-            <button type="button" class="btn-quest-primary btn-sm" id="btnBannerNext" data-testid="btn-banner-next">
-              Continue →
+          </div>
+          <div class="image-artifacts-grid" id="imageArtifactsGrid" data-testid="image-artifacts-grid"></div>
+        </section>
+
+        <!-- 2b. Rabbit Holes Portal Deck & Badges (Bookmarks Mode) -->
+        <section class="rabbithole-deck hidden" id="rabbitHoleDeck" data-testid="rabbithole-deck">
+          <div class="deck-header">
+            <div class="deck-title-group">
+              <span class="deck-icon">🐇</span>
+              <h3 class="deck-title">Rabbit Holes</h3>
+              <span class="deck-subtitle" id="rabbitHoleSummary" data-testid="rabbithole-summary">Sources embedded in this checkpoint</span>
+            </div>
+            <div class="badges-strip" id="badgesStrip" data-testid="badges-strip"></div>
+          </div>
+          <div class="rabbithole-grid" id="rabbitHoleGrid" data-testid="rabbithole-grid"></div>
+        </section>
+
+        <!-- 3. Virtual SVG Touch Keyboard -->
+        <section class="keyboard-section" id="keyboardSection" data-testid="keyboard-section">
+          <div class="keyboard-container">
+            <svg class="keyboard-svg" viewBox="0 0 628 228" id="keyboardSvg" data-testid="keyboard-svg">
+              <rect class="keyboard-frame" x="0" y="0" width="628" height="228" rx="10" ry="10"></rect>
+              <g id="svgKeysGroup" transform="translate(14, 14)"></g>
+            </svg>
+          </div>
+        </section>
+
+        <!-- 4. Practice Toolbar Controls -->
+        <footer class="practice-toolbar">
+          <div class="toolbar-left">
+            <button type="button" class="toolbar-btn" id="btnTour" data-testid="btn-tour" title="Show Guided Information">
+              <svg class="tool-icon" viewBox="0 0 24 24">
+                <path d="M11,18H13V16H11V18M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M12,20C7.59,20 4,16.41 4,12C4,7.59 7.59,4 12,4C16.41,4 20,7.59 20,12C20,16.41 16.41,20 12,20M12,6A4,4 0 0,0 8,10H10A2,2 0 0,1 12,8A2,2 0 0,1 14,10C14,12 11,11.75 11,15H13C13,12.75 16,12.5 16,10A4,4 0 0,0 12,6Z"/>
+              </svg>
+            </button>
+            <button type="button" class="toolbar-btn" id="btnReset" data-testid="btn-reset" title="Reset current lesson (Ctrl + Left Arrow)">
+              <svg class="tool-icon" viewBox="0 0 24 24">
+                <path d="M12.5,8C9.85,8 7.45,9 5.6,10.6L2,7V16H11L7.38,12.38C8.77,11.22 10.54,10.5 12.5,10.5C16.04,10.5 19.05,12.81 20.1,16L22.47,15.22C21.08,11.03 17.15,8 12.5,8Z"/>
+              </svg>
+            </button>
+            <button type="button" class="toolbar-btn" id="btnSkip" data-testid="btn-skip" title="Skip to next lesson / checkpoint (Ctrl + Right Arrow)">
+              <svg class="tool-icon" viewBox="0 0 24 24">
+                <path d="M18.4,10.6C16.55,9 14.15,8 11.5,8C6.85,8 2.92,11.03 1.54,15.22L3.9,16C4.95,12.81 7.95,10.5 11.5,10.5C13.45,10.5 15.23,11.22 16.62,12.38L13,16H22V7L18.4,10.6Z"/>
+              </svg>
+            </button>
+            <button type="button" class="toolbar-btn" id="btnToggleKeyboard" data-testid="btn-toggle-keyboard" title="Toggle Virtual Keyboard Visibility">
+              <svg class="tool-icon" viewBox="0 0 24 24">
+                <path d="M19,12H17V15H14V17H19V12M7,9H10V7H5V12H7V9M21,3H3A2,2 0 0,0 1,5V19A2,2 0 0,0 3,21H21A2,2 0 0,0 23,19V5A2,2 0 0,0 21,3M21,19H3V5H21V19Z"/>
+              </svg>
             </button>
           </div>
-        </div>
-      </section>
 
-      <!-- 2. Interactive Typing Text Area -->
-      <section class="typing-section" id="typingSection">
-        <!-- Hidden input for 100% reliable keystroke & IME capture -->
-        <div class="hidden-input-box">
-          <textarea id="hiddenInput" data-testid="hidden-input" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off" autofocus></textarea>
-        </div>
-
-        <!-- Focus Lost Overlay / Click to Focus -->
-        <div class="focus-overlay hidden" id="focusOverlay" data-testid="focus-overlay">
-          <div class="focus-prompt">
-            <span class="focus-icon">🖱</span>
-            <span>Click here or press any key to focus</span>
+          <div class="toolbar-right">
+            <button type="button" class="btn-settings" id="btnSettings" title="Lesson &amp; Layout Settings">
+              <svg class="tool-icon" viewBox="0 0 24 24">
+                <path d="M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z"/>
+              </svg>
+              <span>SETTINGS...</span>
+            </button>
           </div>
+        </footer>
+
+      </div>
+    </main>
+  </div>
+
+  <!-- Visual Artifact Lightbox Modal (Inspect & Claim Image) -->
+  <div class="modal-backdrop hidden" id="imageLightboxModal" data-testid="image-lightbox-modal" role="dialog" aria-modal="true" aria-label="Visual Artifact Inspector">
+    <div class="modal-surface lightbox-surface">
+      <div class="modal-header">
+        <div class="modal-title-group">
+          <span>🖼️</span>
+          <h3 class="modal-title" id="lightboxTitle" data-testid="lightbox-title">Visual Artifact</h3>
         </div>
-
-        <!-- Rendered Text Buffer with Monospace Font & Authentic Keybr Caret -->
-        <div class="text-display-buffer" id="textBuffer" data-testid="text-buffer" dir="ltr"></div>
-      </section>
-
-      <!-- 2b. Rabbit Holes Portal Deck & Badges (Bookmarks Mode) -->
-      <section class="rabbithole-deck hidden" id="rabbitHoleDeck" data-testid="rabbithole-deck">
-        <div class="deck-header">
-          <div class="deck-title-group">
-            <span class="deck-icon">🐇</span>
-            <h3 class="deck-title">Rabbit Holes</h3>
-            <span class="deck-subtitle" id="rabbitHoleSummary" data-testid="rabbithole-summary">Sources embedded in this checkpoint</span>
-          </div>
-          <div class="badges-strip" id="badgesStrip" data-testid="badges-strip"></div>
+        <button type="button" class="modal-close-btn" id="btnCloseLightbox" data-testid="btn-close-lightbox" title="Close (Esc)">×</button>
+      </div>
+      <div class="lightbox-body">
+        <div class="lightbox-image-frame">
+          <img id="lightboxImage" data-testid="lightbox-image" src="" alt="" />
         </div>
-        <div class="rabbithole-grid" id="rabbitHoleGrid" data-testid="rabbithole-grid"></div>
-      </section>
-
-      <!-- 3. Virtual SVG Touch Keyboard -->
-      <section class="keyboard-section" id="keyboardSection" data-testid="keyboard-section">
-        <div class="keyboard-container">
-          <svg class="keyboard-svg" viewBox="0 0 628 228" id="keyboardSvg" data-testid="keyboard-svg">
-            <rect class="keyboard-frame" x="0" y="0" width="628" height="228" rx="10" ry="10"></rect>
-            <g id="svgKeysGroup" transform="translate(14, 14)"></g>
-          </svg>
-        </div>
-      </section>
-
-      <!-- 4. Practice Toolbar Controls -->
-      <footer class="practice-toolbar">
-        <div class="toolbar-left">
-          <button type="button" class="toolbar-btn" id="btnTour" data-testid="btn-tour" title="Show Guided Information">
-            <svg class="tool-icon" viewBox="0 0 24 24">
-              <path d="M11,18H13V16H11V18M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M12,20C7.59,20 4,16.41 4,12C4,7.59 7.59,4 12,4C16.41,4 20,7.59 20,12C20,16.41 16.41,20 12,20M12,6A4,4 0 0,0 8,10H10A2,2 0 0,1 12,8A2,2 0 0,1 14,10C14,12 11,11.75 11,15H13C13,12.75 16,12.5 16,10A4,4 0 0,0 12,6Z"/>
-            </svg>
+        <p class="lightbox-caption" id="lightboxCaption"></p>
+        <form class="lightbox-claim-form" id="lightboxClaimForm">
+          <input
+            type="text"
+            class="bookmark-url-input"
+            id="imageNoteInput"
+            data-testid="image-note-input"
+            placeholder="Optional note: what stood out in this image? (saved to .md output)"
+          />
+          <button type="submit" class="btn-quest-primary" id="btnClaimImage" data-testid="btn-claim-image">
+            ✓ Inspect &amp; Claim Artifact (+25 XP)
           </button>
-          <button type="button" class="toolbar-btn" id="btnReset" data-testid="btn-reset" title="Reset current lesson (Ctrl + Left Arrow)">
-            <svg class="tool-icon" viewBox="0 0 24 24">
-              <path d="M12.5,8C9.85,8 7.45,9 5.6,10.6L2,7V16H11L7.38,12.38C8.77,11.22 10.54,10.5 12.5,10.5C16.04,10.5 19.05,12.81 20.1,16L22.47,15.22C21.08,11.03 17.15,8 12.5,8Z"/>
-            </svg>
-          </button>
-          <button type="button" class="toolbar-btn" id="btnSkip" data-testid="btn-skip" title="Skip to next lesson / checkpoint (Ctrl + Right Arrow)">
-            <svg class="tool-icon" viewBox="0 0 24 24">
-              <path d="M18.4,10.6C16.55,9 14.15,8 11.5,8C6.85,8 2.92,11.03 1.54,15.22L3.9,16C4.95,12.81 7.95,10.5 11.5,10.5C13.45,10.5 15.23,11.22 16.62,12.38L13,16H22V7L18.4,10.6Z"/>
-            </svg>
-          </button>
-          <button type="button" class="toolbar-btn" id="btnToggleKeyboard" data-testid="btn-toggle-keyboard" title="Toggle Virtual Keyboard Visibility">
-            <svg class="tool-icon" viewBox="0 0 24 24">
-              <path d="M19,12H17V15H14V17H19V12M7,9H10V7H5V12H7V9M21,3H3A2,2 0 0,0 1,5V19A2,2 0 0,0 3,21H21A2,2 0 0,0 23,19V5A2,2 0 0,0 21,3M21,19H3V5H21V19Z"/>
-            </svg>
-          </button>
-        </div>
-
-        <div class="toolbar-right">
-          <button type="button" class="btn-settings" id="btnSettings" title="Lesson &amp; Layout Settings">
-            <svg class="tool-icon" viewBox="0 0 24 24">
-              <path d="M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z"/>
-            </svg>
-            <span>SETTINGS...</span>
-          </button>
-        </div>
-      </footer>
-
+        </form>
+      </div>
     </div>
-  </main>
+  </div>
+
+  <!-- Written Output File Viewer Modal (Opened from VS Code Explorer Tree) -->
+  <div class="modal-backdrop hidden" id="outputViewerModal" data-testid="output-viewer-modal" role="dialog" aria-modal="true" aria-label="Output Markdown File Viewer">
+    <div class="modal-surface output-viewer-surface">
+      <div class="modal-header">
+        <div class="modal-title-group">
+          <span>📄</span>
+          <code class="output-file-path" id="outputFilePath" data-testid="output-file-path">library/Inbox/file.md</code>
+        </div>
+        <div class="modal-header-actions">
+          <button type="button" class="btn-stage-nav" id="btnCopyOutput" data-testid="btn-copy-output">Copy Markdown</button>
+          <button type="button" class="btn-quest-primary btn-sm" id="btnOpenQuestFromOutput" data-testid="btn-open-quest-from-output">Open Quest</button>
+          <button type="button" class="modal-close-btn" id="btnCloseOutputViewer" data-testid="btn-close-output-viewer" title="Close (Esc)">×</button>
+        </div>
+      </div>
+      <pre class="output-file-content" id="outputFileContent" data-testid="output-file-content"></pre>
+    </div>
+  </div>
 
   <script src="/app.js"></script>
 </body>

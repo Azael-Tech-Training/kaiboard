@@ -1683,3 +1683,602 @@ body {
   font-style: italic;
   padding-block: 4px;
 }
+
+/* ==========================================================================
+   VS Code File Explorer (Cmd+B), Tags, Visual Artifacts & Modals (good-css)
+   ========================================================================== */
+
+:root {
+  --artifact-teal: oklch(0.60 0.14 195);
+  --source-x: oklch(0.45 0.04 260);
+  --source-pdf: oklch(0.58 0.20 25);
+  --source-web: oklch(0.57 0.16 245);
+  --useless-pink: oklch(0.60 0.19 335);
+}
+
+[data-theme="dark"] {
+  --artifact-teal: oklch(0.74 0.14 195);
+  --source-x: oklch(0.84 0.03 260);
+  --source-pdf: oklch(0.72 0.18 25);
+  --source-web: oklch(0.73 0.15 245);
+  --useless-pink: oklch(0.75 0.18 335);
+}
+
+.app-workspace {
+  flex: 1;
+  display: flex;
+  min-block-size: 0;
+  position: relative;
+}
+
+.btn-explorer-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding-inline: 8px;
+  padding-block: 4px;
+  border-radius: 5px;
+  border: 1px solid var(--primary-d2);
+  background-color: var(--primary-d1);
+  color: var(--secondary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn-explorer-toggle.active {
+  border-color: var(--xp-accent);
+  background-color: color-mix(in oklch, var(--xp-accent) 16%, var(--primary-d1));
+}
+
+.explorer-kbd {
+  font-size: 10px;
+  color: var(--secondary-f1);
+}
+
+.btn-explorer-toggle:focus-visible,
+.explorer-icon-btn:focus-visible,
+.tree-folder-btn:focus-visible,
+.tree-file-btn:focus-visible,
+.btn-inspect-image:focus-visible,
+.btn-tag-action:focus-visible,
+.modal-close-btn:focus-visible {
+  outline: 2px solid var(--xp-accent);
+  outline-offset: 2px;
+}
+
+/* VS Code Sidebar */
+.vscode-explorer {
+  inline-size: clamp(230px, 22vw, 290px);
+  flex-shrink: 0;
+  background-color: var(--primary-l1);
+  border-inline-end: 1px solid var(--primary-d2);
+  display: flex;
+  flex-direction: column;
+  min-block-size: calc(100vh - 52px);
+}
+
+.explorer-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-inline: 12px;
+  padding-block: 10px;
+  border-block-end: 1px solid var(--primary-d1);
+}
+
+.explorer-heading {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  color: var(--secondary-f1);
+}
+
+.explorer-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.explorer-icon-btn {
+  background: transparent;
+  border: 1px solid var(--primary-d2);
+  border-radius: 4px;
+  padding-inline: 7px;
+  padding-block: 2px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--secondary);
+  cursor: pointer;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .explorer-icon-btn:hover,
+  .btn-explorer-toggle:hover {
+    background-color: var(--primary-d2);
+  }
+}
+
+.new-folder-form {
+  display: flex;
+  gap: 6px;
+  padding: 8px 10px;
+  border-block-end: 1px solid var(--primary-d1);
+  background-color: var(--primary);
+}
+
+.new-folder-input {
+  flex: 1;
+  min-inline-size: 0;
+  padding-inline: 8px;
+  padding-block: 4px;
+  border-radius: 4px;
+  border: 1px solid var(--primary-d2);
+  background-color: var(--primary-l1);
+  color: var(--secondary);
+  font-size: 12px;
+}
+
+.explorer-tree {
+  flex: 1;
+  overflow-y: auto;
+  padding-block: 6px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.tree-folder-group {
+  display: flex;
+  flex-direction: column;
+}
+
+.tree-folder-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-inline: 8px;
+}
+
+.tree-folder-btn {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: transparent;
+  border: none;
+  padding-block: 5px;
+  padding-inline: 4px;
+  color: var(--secondary);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  text-align: start;
+}
+
+.tree-folder-count {
+  font-size: 10px;
+  color: var(--secondary-f2);
+  margin-inline-start: auto;
+}
+
+.tree-folder-files {
+  display: flex;
+  flex-direction: column;
+  padding-inline-start: 16px;
+}
+
+.tree-file-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: transparent;
+  border: none;
+  border-radius: 4px;
+  padding-block: 4px;
+  padding-inline: 8px;
+  margin-inline-end: 6px;
+  color: var(--secondary-f1);
+  font-family: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  text-align: start;
+}
+
+.tree-file-btn.active {
+  background-color: color-mix(in oklch, var(--xp-accent) 16%, transparent);
+  color: var(--secondary);
+  font-weight: 700;
+}
+
+.tree-file-name {
+  flex: 1;
+  overflow: clip;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tree-file-pct {
+  font-size: 10px;
+  color: var(--xp-accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.tree-empty-folder {
+  font-size: 11px;
+  color: var(--secondary-f2);
+  font-style: italic;
+  padding-block: 3px;
+  padding-inline: 10px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .tree-folder-btn:hover,
+  .tree-file-btn:hover {
+    background-color: var(--primary-d1);
+    color: var(--secondary);
+  }
+}
+
+.explorer-footer {
+  padding: 8px 12px;
+  border-block-start: 1px solid var(--primary-d1);
+  font-size: 11px;
+  color: var(--secondary-f2);
+}
+
+.explorer-footer kbd {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  padding-inline: 4px;
+  padding-block: 1px;
+  border-radius: 3px;
+  border: 1px solid var(--primary-d2);
+  background-color: var(--primary);
+}
+
+/* Folder Select & Example Sources Strip */
+.bookmark-folder-select {
+  padding-inline: 10px;
+  padding-block: 8px;
+  border-radius: 6px;
+  border: 1px solid var(--primary-d2);
+  background-color: var(--primary-l1);
+  color: var(--secondary);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.example-sources-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.examples-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--secondary-f2);
+}
+
+/* Source Tags, Useless Tags & Custom Tags */
+.bookmark-tags-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.tag-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding-inline: 7px;
+  padding-block: 2px;
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  border: 1px solid transparent;
+}
+
+.tag-pill.source-web {
+  background-color: color-mix(in oklch, var(--source-web) 16%, transparent);
+  color: var(--source-web);
+}
+
+.tag-pill.source-x {
+  background-color: color-mix(in oklch, var(--source-x) 18%, transparent);
+  color: var(--source-x);
+}
+
+.tag-pill.source-pdf {
+  background-color: color-mix(in oklch, var(--source-pdf) 16%, transparent);
+  color: var(--source-pdf);
+}
+
+.tag-pill.useless-tag {
+  background-color: color-mix(in oklch, var(--useless-pink) 16%, transparent);
+  border-color: color-mix(in oklch, var(--useless-pink) 38%, transparent);
+  color: var(--useless-pink);
+}
+
+.tag-pill.custom-tag {
+  background-color: var(--primary-d1);
+  color: var(--secondary-f1);
+}
+
+.btn-tag-action {
+  background: transparent;
+  border: none;
+  color: inherit;
+  cursor: pointer;
+  font-size: 11px;
+  padding: 0 2px;
+  line-height: 1;
+}
+
+.card-folder-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.card-folder-select {
+  padding-inline: 6px;
+  padding-block: 2px;
+  border-radius: 4px;
+  border: 1px solid var(--primary-d2);
+  background-color: var(--primary-l1);
+  color: var(--secondary-f1);
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
+.card-actions-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+/* Visual Artifacts Deck (Gameology Images) */
+.image-artifacts-deck {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: 8px;
+  background-color: var(--primary-l1);
+  border: 1px solid color-mix(in oklch, var(--artifact-teal) 40%, var(--primary-d2));
+}
+
+.artifact-title {
+  color: var(--artifact-teal);
+}
+
+.image-artifacts-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
+  gap: 10px;
+}
+
+.image-artifact-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+  border-radius: 6px;
+  background-color: var(--primary);
+  border: 1px solid var(--primary-d2);
+}
+
+.image-artifact-card.inspected {
+  border-color: var(--artifact-teal);
+  background-color: color-mix(in oklch, var(--artifact-teal) 10%, var(--primary));
+}
+
+.artifact-thumb-wrap {
+  position: relative;
+  block-size: 110px;
+  border-radius: 4px;
+  overflow: clip;
+  background-color: var(--primary-d1);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.artifact-thumb-wrap img {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.artifact-badge {
+  position: absolute;
+  inset-block-start: 6px;
+  inset-inline-end: 6px;
+  font-size: 10px;
+  font-weight: 700;
+  padding-inline: 6px;
+  padding-block: 2px;
+  border-radius: 4px;
+  background-color: color-mix(in oklch, var(--secondary-d1) 82%, transparent);
+  color: oklch(0.98 none 0);
+}
+
+.image-artifact-card.inspected .artifact-badge {
+  background-color: var(--artifact-teal);
+}
+
+.artifact-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.artifact-alt {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--secondary);
+  overflow: clip;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.artifact-note-preview {
+  font-size: 11px;
+  color: var(--secondary-f1);
+  font-style: italic;
+}
+
+.btn-inspect-image {
+  padding-inline: 10px;
+  padding-block: 5px;
+  border-radius: 5px;
+  border: 1px solid color-mix(in oklch, var(--artifact-teal) 50%, transparent);
+  background-color: color-mix(in oklch, var(--artifact-teal) 16%, var(--primary));
+  color: var(--secondary);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.image-artifact-card.inspected .btn-inspect-image {
+  background-color: var(--artifact-teal);
+  color: oklch(0.98 none 0);
+}
+
+/* Modals (Lightbox & Output File Viewer) */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background-color: oklch(0.15 none 0 / 0.65);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  z-index: 500;
+}
+
+.modal-surface {
+  inline-size: min(860px, 100%);
+  max-block-size: 88vh;
+  background-color: var(--primary);
+  border: 1px solid var(--primary-d2);
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  overflow: clip;
+  box-shadow: 0 18px 50px oklch(0.1 none 0 / 0.35);
+}
+
+.modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-block-end: 1px solid var(--primary-d2);
+  background-color: var(--primary-l1);
+}
+
+.modal-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-inline-size: 0;
+}
+
+.modal-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--secondary);
+}
+
+.modal-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.modal-close-btn {
+  background: transparent;
+  border: none;
+  color: var(--secondary-f1);
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+
+.lightbox-body {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow-y: auto;
+}
+
+.lightbox-image-frame {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--primary-d1);
+  border-radius: 8px;
+  padding: 10px;
+  max-block-size: 52vh;
+  overflow: clip;
+}
+
+.lightbox-image-frame img {
+  max-inline-size: 100%;
+  max-block-size: 48vh;
+  object-fit: contain;
+  border-radius: 4px;
+}
+
+.lightbox-caption {
+  font-size: 12px;
+  color: var(--secondary-f1);
+}
+
+.lightbox-claim-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.output-file-path {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--xp-accent);
+  overflow: clip;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.output-file-content {
+  flex: 1;
+  margin: 0;
+  padding: 16px;
+  overflow: auto;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--secondary);
+  background-color: var(--primary);
+  white-space: pre-wrap;
+  user-select: text;
+}
