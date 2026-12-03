@@ -86,9 +86,14 @@ func NewStore(dataDir string) (*Store, error) {
 		state:    defaultState(),
 	}
 
+	if _, err := snapshotState(dataDir, filePath, time.Now()); err != nil {
+		return nil, fmt.Errorf("failed to snapshot existing state: %w", err)
+	}
+
 	if err := s.load(); err != nil && !os.IsNotExist(err) {
-		// Log and continue with default state if file is invalid
-		s.state = defaultState()
+		// Never fall back to a default state here: the next save would overwrite the
+		// user's real data. Refuse to start so the file can be inspected/restored.
+		return nil, fmt.Errorf("failed to load %s (snapshot kept in %s/): %w", filePath, SnapshotsDir, err)
 	}
 
 	s.recalculateDeltasLocked()
@@ -334,5 +339,5 @@ func (s *Store) saveLocked() error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(s.filePath, data, 0644)
+	return writeFileAtomic(s.filePath, data, 0644)
 }

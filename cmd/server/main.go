@@ -1,23 +1,35 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
+	"io/fs"
 	"log"
 	"net/http"
 	"os"
-	"path/filepath"
+	"os/signal"
+	"path"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
 
 	"kaiboard/internal/generator"
 	"kaiboard/internal/hub"
 	"kaiboard/internal/scraper"
 	"kaiboard/internal/store"
+	"kaiboard/web"
 )
 
+// version is stamped at build time: -ldflags "-X main.version=<git sha>".
+var version = "dev"
+
 func main() {
-	port := flag.Int("port", 8080, "HTTP server port")
-	dataDir := flag.String("dir", "./data", "Directory for user data and state persistence")
+	port := flag.Int("port", envInt("PORT", 8080), "HTTP server port (env PORT)")
+	dataDir := flag.String("dir", envString("KAIBOARD_DATA_DIR", "./data"), "Directory for user data and state persistence (env KAIBOARD_DATA_DIR)")
 	flag.Parse()
 
 	// 1. Initialize Core Services
@@ -33,43 +45,80 @@ func main() {
 	// 2. Build HTTP ServeMux
 	mux := buildMux(dataStore, eventHub, textGen, htmlScraper)
 
-	addr := fmt.Sprintf(":%d", *port)
+	srv := &http.Server{
+		Addr:              fmt.Sprintf(":%d", *port),
+		Handler:           mux,
+		ReadHeaderTimeout: 10 * time.Second,
+	}
 	printStartupBanner(*port, *dataDir)
 
-	if err := http.ListenAndServe(addr, mux); err != nil {
-		log.Fatalf("Server failed: %v", err)
+	// 3. Graceful shutdown: Coolify/Docker sends SIGTERM on redeploy. Let in-flight
+	// requests (and their synchronous state saves) finish before exiting.
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	errCh := make(chan error, 1)
+	go func() { errCh <- srv.ListenAndServe() }()
+
+	select {
+	case err := <-errCh:
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Fatalf("Server failed: %v", err)
+		}
+	case <-ctx.Done():
+		log.Println("Shutdown signal received, draining requests...")
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer cancel()
+		if err := srv.Shutdown(shutdownCtx); err != nil {
+			// Long-lived SSE streams never finish on their own; force-close them.
+			_ = srv.Close()
+		}
+		log.Println("Server stopped cleanly")
 	}
+}
+
+func envString(key, def string) string {
+	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+		return v
+	}
+	return def
+}
+
+func envInt(key string, def int) int {
+	if v, err := strconv.Atoi(strings.TrimSpace(os.Getenv(key))); err == nil && v > 0 {
+		return v
+	}
+	return def
 }
 
 func buildMux(s *store.Store, h *hub.Hub, gen *generator.Generator, sc *scraper.Scraper) *http.ServeMux {
 	mux := http.NewServeMux()
 
-	// 1. Static Web UI files
+	// 1. Static Web UI files (embedded), with SPA fallback to index.html
+	assets := http.FileServerFS(web.Assets)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		path := r.URL.Path
-		if path == "/" || path == "/index.html" {
-			http.ServeFile(w, r, "web/index.html")
-			return
+		name := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
+		if name != "" && name != "index.html" {
+			if st, err := fs.Stat(web.Assets, name); err == nil && !st.IsDir() {
+				assets.ServeHTTP(w, r)
+				return
+			}
 		}
-		cleanPath := filepath.Clean("web" + path)
-		if _, err := os.Stat(cleanPath); err == nil {
-			http.ServeFile(w, r, cleanPath)
-			return
-		}
-		http.ServeFile(w, r, "web/index.html")
+		http.ServeFileFS(w, r, web.Assets, "index.html")
 	})
 
 	// 2. Real-Time SSE Hub for Browser UI
 	mux.Handle("GET /events", h)
 
-	// Health check endpoint
+	// Health check endpoint (used by Docker/Coolify healthchecks and the deploy pipeline)
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"status":"ok"}`))
+		w.Header().Set("Cache-Control", "no-store")
+		_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok", "version": version})
 	})
 
 	// Test isolation reset endpoint (for E2E tests).

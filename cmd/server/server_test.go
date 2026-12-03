@@ -240,3 +240,56 @@ func TestServer_FoldersTagsImagesAndOutputEndpoints(t *testing.T) {
 		t.Errorf("expected image inspection note in written output markdown: %s", wOut.Body.String())
 	}
 }
+
+func TestServer_EmbeddedUIAndHealth(t *testing.T) {
+	s, err := store.NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := buildMux(s, hub.New(), generator.New(), scraper.New())
+
+	// Run from a directory without web/ to prove assets are embedded.
+	wd, _ := os.Getwd()
+	if err := os.Chdir(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chdir(wd)
+
+	cases := map[string]string{
+		"/":             "<html",
+		"/app.js":       "",
+		"/styles.css":   "",
+		"/some/spa/url": "<html",
+	}
+	for p, want := range cases {
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("GET", p, nil))
+		if w.Code != http.StatusOK {
+			t.Fatalf("GET %s: expected 200, got %d", p, w.Code)
+		}
+		if want != "" && !strings.Contains(strings.ToLower(w.Body.String()), want) {
+			t.Fatalf("GET %s: expected body to contain %q", p, want)
+		}
+	}
+
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest("GET", "/health", nil))
+	var health map[string]string
+	if err := json.NewDecoder(w.Body).Decode(&health); err != nil || health["status"] != "ok" || health["version"] == "" {
+		t.Fatalf("unexpected /health response: %v %v", health, err)
+	}
+}
+
+func TestServer_TestResetDisabledByDefault(t *testing.T) {
+	t.Setenv("KAIBOARD_ENABLE_TEST_RESET", "")
+	s, err := store.NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := buildMux(s, hub.New(), generator.New(), scraper.New())
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest("POST", "/api/test/reset", nil))
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 when reset is not enabled, got %d", w.Code)
+	}
+}

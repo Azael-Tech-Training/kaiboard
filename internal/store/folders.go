@@ -450,7 +450,7 @@ func (s *Store) syncBookmarkOutputFileLocked(bm *Bookmark) error {
 	}
 
 	content := renderBookmarkMarkdown(bm)
-	return os.WriteFile(fullPath, []byte(content), 0644)
+	return writeFileAtomic(fullPath, []byte(content), 0644)
 }
 
 func (s *Store) removeBookmarkOutputFileLocked(relPath string) {

@@ -6,20 +6,29 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY cmd ./cmd
 COPY internal ./internal
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/kaiboard ./cmd/server
+COPY web ./web
+ARG VERSION=dev
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath \
+    -ldflags="-s -w -X main.version=${VERSION}" \
+    -o /out/kaiboard ./cmd/server
 
 FROM alpine:3.21
-RUN apk add --no-cache ca-certificates wget \
+ARG VERSION=dev
+LABEL org.opencontainers.image.source="https://github.com/Azael-Tech-Training/kaiboard" \
+      org.opencontainers.image.description="Kaiboard touch typing & article practice" \
+      org.opencontainers.image.version="${VERSION}"
+RUN apk add --no-cache ca-certificates su-exec wget \
     && addgroup -g 1000 kaiboard \
     && adduser -D -u 1000 -G kaiboard kaiboard \
-    && mkdir -p /data \
-    && chown kaiboard:kaiboard /data
-WORKDIR /app
+    && mkdir -p /data
 COPY --from=build /out/kaiboard /app/kaiboard
-COPY web ./web
-USER kaiboard
+COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+ENV PORT=8080 \
+    KAIBOARD_DATA_DIR=/data
 EXPOSE 8080
 VOLUME ["/data"]
-HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
-    CMD wget -qO- http://127.0.0.1:8080/health || exit 1
-ENTRYPOINT ["/app/kaiboard", "-port", "8080", "-dir", "/data"]
+STOPSIGNAL SIGTERM
+HEALTHCHECK --interval=15s --timeout=3s --start-period=5s --retries=3 \
+    CMD wget -qO- "http://127.0.0.1:${PORT}/health" >/dev/null || exit 1
+ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
+CMD ["/app/kaiboard"]
