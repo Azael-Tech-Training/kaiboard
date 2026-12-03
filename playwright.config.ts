@@ -25,7 +25,8 @@ export default defineConfig({
     stdout: "pipe",
     stderr: "pipe",
     env: {
-      KAIBOARD_SCRAPE_MODE: "fixture"
+      KAIBOARD_SCRAPE_MODE: "fixture",
+      KAIBOARD_ENABLE_TEST_RESET: "1"
     }
   }
 })

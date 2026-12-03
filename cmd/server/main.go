@@ -72,8 +72,13 @@ func buildMux(s *store.Store, h *hub.Hub, gen *generator.Generator, sc *scraper.
 		_, _ = w.Write([]byte(`{"status":"ok"}`))
 	})
 
-	// Test isolation reset endpoint (for E2E tests)
+	// Test isolation reset endpoint (for E2E tests).
+	// Disabled unless KAIBOARD_ENABLE_TEST_RESET=1 so deployed instances can't be wiped.
 	mux.HandleFunc("POST /api/test/reset", func(w http.ResponseWriter, r *http.Request) {
+		if os.Getenv("KAIBOARD_ENABLE_TEST_RESET") != "1" {
+			http.NotFound(w, r)
+			return
+		}
 		resetState := s.ResetAll()
 		h.Broadcast("lesson:reset", resetState)
 		w.Header().Set("Content-Type", "application/json")
