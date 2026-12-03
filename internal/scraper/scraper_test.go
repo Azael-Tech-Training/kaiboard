@@ -227,3 +227,50 @@ func TestLiveFetch_XAndPDF(t *testing.T) {
 	t.Logf("Live PDF scraped %q: %d checkpoints, %d words", pdfArt.Title, len(pdfArt.Checkpoints), pdfArt.TotalWords)
 	t.Logf("  First checkpoint sample: %q", pdfArt.Checkpoints[0].Text[:min(140, len(pdfArt.Checkpoints[0].Text))])
 }
+
+func TestParseHTML_IgnoresTrailingEmptyArticleSkeletons(t *testing.T) {
+	// Regression test modeled on blog.cloudflare.com/code-mode/ which renders
+	// empty <article class="animate-pulse"> related-post placeholders after the real post.
+	htmlDoc := `<!doctype html>
+<html>
+<head>
+  <title>Code Mode: The better way to use MCP</title>
+  <meta property="og:title" content="Code Mode: The better way to use MCP">
+</head>
+<body>
+  <main>
+    <article class="mx-auto max-w-page">
+      <div class="post-content">
+        <header><h1>Code Mode: The better way to use MCP</h1></header>
+        <div class="article-content">
+          <p>It turns out we&#39;ve all been using MCP wrong. Most agents expose tools directly to the <a href="https://www.cloudflare.com/learning/ai/what-is-large-language-model/">LLM</a>.</p>
+          <h2>What&#39;s MCP?</h2>
+          <p>Model Context Protocol gives AI agents access to external tools cleanly and uniformly.</p>
+        </div>
+      </div>
+    </article>
+    <section aria-label="Loading related posts">
+      <article class="animate-pulse"><div class="h-3"></div></article>
+      <article class="animate-pulse"><div class="h-3"></div></article>
+    </section>
+  </main>
+</body>
+</html>`
+
+	art, err := ParseHTML("https://blog.cloudflare.com/code-mode/", htmlDoc)
+	if err != nil {
+		t.Fatalf("ParseHTML failed: %v", err)
+	}
+	if art.Title != "Code Mode: The better way to use MCP" {
+		t.Errorf("expected title 'Code Mode: The better way to use MCP', got %q", art.Title)
+	}
+	if len(art.Checkpoints) != 2 {
+		t.Fatalf("expected 2 checkpoints, got %d", len(art.Checkpoints))
+	}
+	if art.Checkpoints[1].Title != "What's MCP?" {
+		t.Errorf("expected subtitle checkpoint 'What's MCP?', got %q", art.Checkpoints[1].Title)
+	}
+	if art.TotalLinks != 1 {
+		t.Errorf("expected 1 rabbit hole, got %d", art.TotalLinks)
+	}
+}

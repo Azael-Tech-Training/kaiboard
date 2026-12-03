@@ -269,6 +269,9 @@ func extractTitle(doc *html.Node) string {
 	// 2. Try og:title meta tag
 	var ogTitle string
 	walkNodes(doc, func(n *html.Node) bool {
+		if ogTitle != "" {
+			return false
+		}
 		if n.Type == html.ElementNode && n.Data == "meta" {
 			prop := getAttr(n, "property")
 			if prop == "og:title" {
@@ -307,6 +310,9 @@ func extractTitle(doc *html.Node) string {
 func extractMetaDescription(doc *html.Node) string {
 	var desc string
 	walkNodes(doc, func(n *html.Node) bool {
+		if desc != "" {
+			return false
+		}
 		if n.Type == html.ElementNode && n.Data == "meta" {
 			name := strings.ToLower(getAttr(n, "name"))
 			prop := strings.ToLower(getAttr(n, "property"))
@@ -323,32 +329,86 @@ func extractMetaDescription(doc *html.Node) string {
 }
 
 func findContentRoot(doc *html.Node) *html.Node {
-	if n := findFirstTag(doc, "article"); n != nil {
-		return n
-	}
-	if n := findFirstTag(doc, "main"); n != nil {
-		return n
-	}
-	// Look for role="main" or common content classes
-	var best *html.Node
+	// 1. Prefer dedicated article body wrappers with substantive content (e.g. Cloudflare blog's .article-content)
+	var bestContentDiv *html.Node
+	bestContentScore := 0
 	walkNodes(doc, func(n *html.Node) bool {
 		if n.Type == html.ElementNode && (n.Data == "div" || n.Data == "section") {
-			role := strings.ToLower(getAttr(n, "role"))
 			cls := strings.ToLower(getAttr(n, "class"))
-			if role == "main" || strings.Contains(cls, "post-content") || strings.Contains(cls, "entry-content") || cls == "content" {
-				best = n
-				return false
+			itemprop := strings.ToLower(getAttr(n, "itemprop"))
+			if itemprop == "articlebody" ||
+				strings.Contains(cls, "article-content") ||
+				strings.Contains(cls, "post-content") ||
+				strings.Contains(cls, "entry-content") ||
+				cls == "content" {
+				score := measureParagraphTextLen(n)
+				if score > bestContentScore {
+					bestContentScore = score
+					bestContentDiv = n
+				}
 			}
 		}
 		return true
 	})
-	if best != nil {
-		return best
+	if bestContentDiv != nil && bestContentScore >= 120 {
+		return bestContentDiv
+	}
+
+	// 2. Otherwise pick the <article> with the most paragraph text (avoids empty skeleton <article> cards)
+	var bestArticle *html.Node
+	bestArticleScore := 0
+	walkNodes(doc, func(n *html.Node) bool {
+		if n.Type == html.ElementNode && n.Data == "article" {
+			score := measureParagraphTextLen(n)
+			if score > bestArticleScore {
+				bestArticleScore = score
+				bestArticle = n
+			}
+			return false
+		}
+		return true
+	})
+	if bestArticle != nil && bestArticleScore > 0 {
+		return bestArticle
+	}
+
+	// 3. Fallback to <main>, role="main", or <body>
+	if n := findFirstTag(doc, "main"); n != nil {
+		return n
+	}
+	var roleMain *html.Node
+	walkNodes(doc, func(n *html.Node) bool {
+		if roleMain != nil {
+			return false
+		}
+		if n.Type == html.ElementNode && strings.EqualFold(getAttr(n, "role"), "main") {
+			roleMain = n
+			return false
+		}
+		return true
+	})
+	if roleMain != nil {
+		return roleMain
 	}
 	if body := findFirstTag(doc, "body"); body != nil {
 		return body
 	}
 	return doc
+}
+
+func measureParagraphTextLen(root *html.Node) int {
+	total := 0
+	walkNodes(root, func(n *html.Node) bool {
+		if isIgnoredContainer(n) {
+			return false
+		}
+		if n.Type == html.ElementNode && (n.Data == "p" || n.Data == "li" || n.Data == "blockquote") {
+			total += len(strings.TrimSpace(nodePlainText(n)))
+			return false
+		}
+		return true
+	})
+	return total
 }
 
 func isIgnoredContainer(n *html.Node) bool {
@@ -969,6 +1029,9 @@ func shortHash(s string) string {
 func findFirstTag(root *html.Node, tag string) *html.Node {
 	var found *html.Node
 	walkNodes(root, func(n *html.Node) bool {
+		if found != nil {
+			return false
+		}
 		if n.Type == html.ElementNode && n.Data == tag {
 			found = n
 			return false
