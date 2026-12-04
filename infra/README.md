@@ -52,3 +52,11 @@ Add these **Repository Secrets** in GitHub (**Settings → Secrets and variables
 | `COOLIFY_APP_UUID` | Output `applicationUuid` from `pulumi stack output applicationUuid` |
 | **Option A (via Cloudflare Access Service Token)** | `COOLIFY_ENDPOINT=https://coolify.alacranium.com`, `CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET` (requires `allowed_ips` to allow runner IPs / `0.0.0.0`) |
 | **Option B (via VPS SSH loopback — keeps `allowed_ips` locked down)** | `VPS_HOST=91.99.68.112`, `VPS_PORT=2222`, `VPS_USER=galfan`, `VPS_SSH_KEY` (private key) |
+
+## Operational Gotchas (Learned in Production)
+
+- **Coolify API `allowed_ips` & SSH loopback (`403`):** Requests forwarded to `127.0.0.1:8000` over SSH hit the `coolify` container from Docker bridge IP `10.0.1.1`. Keep `10.0.1.1,127.0.0.1` alongside the VPS IP (`91.99.68.112`) in Coolify's `instance_settings.allowed_ips`.
+- **Private GHCR images (`unauthorized`):** GitHub defaults new GHCR container packages to Private even on public repos. Authenticate the VPS root Docker daemon (`sudo docker login ghcr.io` with a `read:packages`-only PAT, `chmod 600 /root/.docker/config.json`) so Coolify can pull private images.
+- **Host bind mounts vs. `coolify_storage` (`422`):** Coolify's Terraform `coolify_storage` resource only creates Docker named volumes and rejects `host_path`. Use `HostBindMount` (`src/hostBindMount.ts`, `POST /api/v1/applications/{uuid}/storages` with `type: "file", is_directory: true`) and set `instantDeploy: false` on the app so the mount attaches before the first container starts.
+- **Cloudflare Tunnel + Traefik redirect loops:** Configure Coolify app domains with `http://` and `isForceHttpsEnabled: false` because Cloudflare terminates TLS at the edge and forwards HTTP to `127.0.0.1:80`.
+- **Generated SDK excluded from git:** `infra/sdks/` (~77 MB with `node_modules`) is gitignored; regenerate with `pulumi package add terraform-provider coolify-terraform/coolify`.
