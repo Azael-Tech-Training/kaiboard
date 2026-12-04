@@ -1,0 +1,12 @@
+name: kaiboard-infra
+runtime:
+  name: nodejs
+  options:
+    packagemanager: npm
+description: Coolify infrastructure as code for Kaiboard
+packages:
+  coolify:
+    source: terraform-provider
+    version: 1.5.1
+    parameters:
+      - coolify-terraform/coolify

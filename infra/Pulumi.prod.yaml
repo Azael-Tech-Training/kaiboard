@@ -1,0 +1,10 @@
+config:
+  kaiboard-infra:serverUuid: ty1t7svo5wcrak9zwhqumrmh
+  kaiboard-infra:domain: http://kaiboard.alacranium.com
+  kaiboard-infra:dockerImage: ghcr.io/azael-tech-training/kaiboard
+  kaiboard-infra:imageTag: latest
+  kaiboard-infra:hostDataPath: /mnt/data/kaiboard
+  kaiboard-infra:containerDataPath: /data
+  kaiboard-infra:memoryLimit: 128m
+  kaiboard-infra:deployRevision: initial
+encryptionsalt: v1:zSYK4m1TD60=:v1:lT+BpdcS0xJ1Aqua:9wAf5tm+8XwgNZaa43E824/hprfUIg==
