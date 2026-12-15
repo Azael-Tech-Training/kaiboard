@@ -262,6 +262,12 @@ class KeybrApp {
     this.btnCopyOutput = document.getElementById("btnCopyOutput");
     this.btnOpenQuestFromOutput = document.getElementById("btnOpenQuestFromOutput");
     this.btnCloseOutputViewer = document.getElementById("btnCloseOutputViewer");
+    this.infoModal = document.getElementById("infoModal");
+    this.infoModalIcon = document.getElementById("infoModalIcon");
+    this.infoModalTitle = document.getElementById("infoModalTitle");
+    this.infoModalBody = document.getElementById("infoModalBody");
+    this.btnCloseInfoModal = document.getElementById("btnCloseInfoModal");
+    this.toastRegion = document.getElementById("toastRegion");
 
     // DOM Elements — Gamelogy HUD
     this.hudLevel = document.getElementById("hudLevel");
@@ -566,8 +572,34 @@ class KeybrApp {
   isAnyModalOpen() {
     return (
       !this.imageLightboxModal.classList.contains("hidden") ||
-      !this.outputViewerModal.classList.contains("hidden")
+      !this.outputViewerModal.classList.contains("hidden") ||
+      (this.infoModal && !this.infoModal.classList.contains("hidden"))
     );
+  }
+
+  openInfoModal(icon, title, bodyHTML) {
+    if (!this.infoModal) return;
+    this.infoModalIcon.textContent = icon;
+    this.infoModalTitle.textContent = title;
+    this.infoModalBody.innerHTML = bodyHTML;
+    this.infoModal.classList.remove("hidden");
+    this.btnCloseInfoModal.focus();
+  }
+
+  closeInfoModal() {
+    if (this.infoModal) this.infoModal.classList.add("hidden");
+  }
+
+  showToast(message, variant = "default") {
+    if (!this.toastRegion) return;
+    const toast = document.createElement("div");
+    toast.className = `toast-item${variant === "success" ? " toast-success" : ""}`;
+    toast.textContent = message;
+    this.toastRegion.appendChild(toast);
+    setTimeout(() => {
+      toast.classList.add("toast-leaving");
+      setTimeout(() => toast.remove(), 220);
+    }, 2600);
   }
 
   // Render Scalable SVG Virtual Keyboard
@@ -679,9 +711,18 @@ class KeybrApp {
       try {
         await navigator.clipboard.writeText(this.outputFileContent.textContent || "");
         this.btnCopyOutput.textContent = "Copied!";
+        this.showToast("Markdown copied to clipboard", "success");
         setTimeout(() => { this.btnCopyOutput.textContent = "Copy Markdown"; }, 1200);
       } catch (_) {}
     });
+    if (this.btnCloseInfoModal) {
+      this.btnCloseInfoModal.addEventListener("click", () => this.closeInfoModal());
+    }
+    if (this.infoModal) {
+      this.infoModal.addEventListener("click", (e) => {
+        if (e.target === this.infoModal) this.closeInfoModal();
+      });
+    }
     this.btnOpenQuestFromOutput.addEventListener("click", async () => {
       const targetID = this.activeOutputBookmarkId;
       this.closeOutputViewer();
@@ -772,6 +813,7 @@ class KeybrApp {
         e.preventDefault();
         this.closeImageLightbox();
         this.closeOutputViewer();
+        this.closeInfoModal();
         return;
       }
       if (!this.authenticated) return;
@@ -841,11 +883,34 @@ class KeybrApp {
     });
 
     document.getElementById("btnSettings").addEventListener("click", () => {
-      alert("Settings modal will be available in next phase.");
+      const currentTheme = document.documentElement.getAttribute("data-theme") || "light";
+      const kbVisible = !this.keyboardSection.classList.contains("hidden-kb");
+      this.openInfoModal(
+        "⚙️",
+        "Workspace Settings & Shortcuts",
+        `
+          <div class="info-kv-list">
+            <div class="info-kv-row"><span>Theme</span><strong>${currentTheme === "dark" ? "Dark Mode" : "Light Mode"}</strong></div>
+            <div class="info-kv-row"><span>Mechanical Key Audio</span><strong>${this.sound.enabled ? "Enabled" : "Muted"}</strong></div>
+            <div class="info-kv-row"><span>Virtual Keyboard</span><strong>${kbVisible ? "Visible" : "Hidden"}</strong></div>
+            <div class="info-kv-row"><span>Toggle File Explorer</span><kbd>⌘B / Ctrl+B</kbd></div>
+            <div class="info-kv-row"><span>Reset Current Lesson</span><kbd>Ctrl + ←</kbd></div>
+            <div class="info-kv-row"><span>Next Lesson / Checkpoint</span><kbd>Ctrl + →</kbd></div>
+          </div>
+        `
+      );
     });
 
     document.getElementById("btnTour").addEventListener("click", () => {
-      alert("Practice Mode trains touch typing key-by-key. Bookmarks Mode scrapes any web article into subtitle checkpoints and interactive Rabbit Hole portals!");
+      this.openInfoModal(
+        "⌨️",
+        "How Kaiboard Works",
+        `
+          <p class="info-paragraph"><strong>Practice Mode</strong> builds touch-typing speed key-by-key, unlocking letters as you calibrate accuracy and speed.</p>
+          <p class="info-paragraph"><strong>Bookmarks Mode</strong> turns web articles, X posts, and PDFs into subtitle checkpoints with inline Rabbit Hole links and inspectable Visual Artifacts.</p>
+          <p class="info-paragraph"><strong>File Explorer (⌘B / Ctrl+B)</strong> organizes bookmarks into folders and lets you read or copy their generated Markdown notes.</p>
+        `
+      );
     });
   }
 
@@ -894,7 +959,7 @@ class KeybrApp {
   focusInput() {
     if (this.isMobile || !this.authenticated) return;
     this.sound.init();
-    this.hiddenInput.focus();
+    this.hiddenInput.focus({ preventScroll: true });
     this.focusOverlay.classList.add("hidden");
   }
 
@@ -1447,6 +1512,7 @@ class KeybrApp {
           `Saved to "${scrapedBM.folder}": "${scrapedBM.title}" [${scrapedBM.sourceType}] — ready for desktop typing`,
           false
         );
+        this.showToast(`Saved "${scrapedBM.title}" to ${scrapedBM.folder}`, "success");
         this.renderBookmarkList();
         return;
       }
@@ -2260,7 +2326,7 @@ class KeybrApp {
         const data = await res.json();
         this.updateStateView(data.state);
         if (data.unlockedNewKey) {
-          alert(`Congratulations! You calibrated '${this.targetKey}' and unlocked '${data.state.currentKey}'!`);
+          this.showToast(`Calibrated '${this.targetKey}' — unlocked '${data.state.currentKey}'!`, "success");
         }
       }
     } catch (err) {

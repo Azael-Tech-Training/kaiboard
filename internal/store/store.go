@@ -141,11 +141,42 @@ func defaultState() UserState {
 	}
 }
 
+// cloneStateLocked returns a thread-safe snapshot of s.state with deep-copied maps and slices
+// so concurrent JSON marshaling (HTTP responses / SSE broadcasts) never races with mutations.
+func (s *Store) cloneStateLocked() UserState {
+	cp := s.state
+	if s.state.UnlockedKeys != nil {
+		cp.UnlockedKeys = append([]string(nil), s.state.UnlockedKeys...)
+	}
+	if s.state.KeyMetrics != nil {
+		cp.KeyMetrics = make(map[string]*KeyMetric, len(s.state.KeyMetrics))
+		for k, v := range s.state.KeyMetrics {
+			if v != nil {
+				km := *v
+				cp.KeyMetrics[k] = &km
+			}
+		}
+	}
+	if s.state.RecentLessons != nil {
+		cp.RecentLessons = append([]LessonResult(nil), s.state.RecentLessons...)
+	}
+	if s.state.Gamelogy.Badges != nil {
+		cp.Gamelogy.Badges = append([]Badge(nil), s.state.Gamelogy.Badges...)
+	}
+	if s.state.Folders != nil {
+		cp.Folders = append([]string(nil), s.state.Folders...)
+	}
+	if s.state.Bookmarks != nil {
+		cp.Bookmarks = append([]Bookmark(nil), s.state.Bookmarks...)
+	}
+	return cp
+}
+
 // GetState returns a snapshot of the current user state.
 func (s *Store) GetState() UserState {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.state
+	return s.cloneStateLocked()
 }
 
 // RecordKeystroke updates real-time streak and key hits/misses.
@@ -172,7 +203,7 @@ func (s *Store) RecordKeystroke(key string, hit bool) UserState {
 	}
 
 	s.state.Gamelogy.ComboMultiplier = comboForStreak(s.state.AccuracyStreak)
-	return s.state
+	return s.cloneStateLocked()
 }
 
 // CompleteLesson processes a finished practice session.
@@ -239,7 +270,7 @@ func (s *Store) CompleteLesson(res LessonResult) (UserState, bool) {
 	}
 
 	_ = s.saveLocked()
-	return s.state, unlockedNewKey
+	return s.cloneStateLocked(), unlockedNewKey
 }
 
 func (s *Store) tryUnlockNextKeyLocked() bool {
@@ -278,7 +309,7 @@ func (s *Store) ResetCurrentLesson() UserState {
 	defer s.mu.Unlock()
 	s.state.AccuracyStreak = 0
 	s.state.Gamelogy.ComboMultiplier = 1
-	return s.state
+	return s.cloneStateLocked()
 }
 
 // ResetAll resets the full user state to default baseline (for E2E tests).
@@ -288,7 +319,7 @@ func (s *Store) ResetAll() UserState {
 	s.state = defaultState()
 	_ = os.RemoveAll(filepath.Join(s.dataDir, "library"))
 	_ = s.saveLocked()
-	return s.state
+	return s.cloneStateLocked()
 }
 
 func (s *Store) recalculateDeltasLocked() {

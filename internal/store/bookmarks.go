@@ -315,7 +315,7 @@ func (s *Store) SaveBookmarkWithOptions(article *scraper.ScrapedArticle, opts Sa
 			}
 			_ = s.saveLocked()
 			cp := *bm
-			return &cp, s.state, newBadges
+			return &cp, s.cloneStateLocked(), newBadges
 		}
 	}
 
@@ -351,7 +351,7 @@ func (s *Store) SaveBookmarkWithOptions(article *scraper.ScrapedArticle, opts Sa
 	}
 	_ = s.saveLocked()
 
-	return &bm, s.state, newBadges
+	return &bm, s.cloneStateLocked(), newBadges
 }
 
 // ListBookmarks returns all stored Bookmark Quests.
@@ -454,14 +454,14 @@ func (s *Store) DiscoverRabbitHole(bookmarkID string, checkpointIdx int, rabbitH
 			continue
 		}
 		if checkpointIdx < 0 || checkpointIdx >= len(bm.Checkpoints) {
-			return nil, s.state, false, fmt.Errorf("checkpoint index %d out of range", checkpointIdx)
+			return nil, s.cloneStateLocked(), false, fmt.Errorf("checkpoint index %d out of range", checkpointIdx)
 		}
 		cp := &bm.Checkpoints[checkpointIdx]
 		for ri := range cp.RabbitHoles {
 			if cp.RabbitHoles[ri].ID == rabbitHoleID {
 				if cp.RabbitHoles[ri].Discovered {
 					copyBM := *bm
-					return &copyBM, s.state, false, nil
+					return &copyBM, s.cloneStateLocked(), false, nil
 				}
 				cp.RabbitHoles[ri].Discovered = true
 				recomputeBookmarkProgress(bm)
@@ -471,12 +471,12 @@ func (s *Store) DiscoverRabbitHole(bookmarkID string, checkpointIdx int, rabbitH
 				_ = s.syncBookmarkOutputFileLocked(bm)
 				_ = s.saveLocked()
 				copyBM := *bm
-				return &copyBM, s.state, true, nil
+				return &copyBM, s.cloneStateLocked(), true, nil
 			}
 		}
-		return nil, s.state, false, errors.New("rabbit hole not found")
+		return nil, s.cloneStateLocked(), false, errors.New("rabbit hole not found")
 	}
-	return nil, s.state, false, errors.New("bookmark not found")
+	return nil, s.cloneStateLocked(), false, errors.New("bookmark not found")
 }
 
 // CompleteCheckpoint awards gamelogy stars, XP, badges, and advances the active checkpoint.
@@ -490,7 +490,7 @@ func (s *Store) CompleteCheckpoint(bookmarkID string, checkpointIdx int, speedWP
 			continue
 		}
 		if checkpointIdx < 0 || checkpointIdx >= len(bm.Checkpoints) {
-			return nil, nil, s.state, fmt.Errorf("checkpoint index %d out of range", checkpointIdx)
+			return nil, nil, s.cloneStateLocked(), fmt.Errorf("checkpoint index %d out of range", checkpointIdx)
 		}
 
 		cp := &bm.Checkpoints[checkpointIdx]
@@ -604,8 +604,8 @@ func (s *Store) CompleteCheckpoint(bookmarkID string, checkpointIdx int, speedWP
 			DiscoveredRabbitHoles: newlyDiscovered,
 		}
 		copyBM := *bm
-		return summary, &copyBM, s.state, nil
+		return summary, &copyBM, s.cloneStateLocked(), nil
 	}
 
-	return nil, nil, s.state, errors.New("bookmark not found")
+	return nil, nil, s.cloneStateLocked(), errors.New("bookmark not found")
 }

@@ -185,7 +185,7 @@ func (s *Store) DeleteFolder(name string) ([]string, UserState, error) {
 	defer s.mu.Unlock()
 
 	if strings.EqualFold(strings.TrimSpace(name), DefaultFolder) {
-		return nil, s.state, errors.New("cannot delete default Inbox folder")
+		return nil, s.cloneStateLocked(), errors.New("cannot delete default Inbox folder")
 	}
 
 	foundIdx := -1
@@ -198,7 +198,7 @@ func (s *Store) DeleteFolder(name string) ([]string, UserState, error) {
 		}
 	}
 	if foundIdx < 0 {
-		return nil, s.state, errors.New("folder not found")
+		return nil, s.cloneStateLocked(), errors.New("folder not found")
 	}
 
 	s.state.Folders = append(s.state.Folders[:foundIdx], s.state.Folders[foundIdx+1:]...)
@@ -213,7 +213,7 @@ func (s *Store) DeleteFolder(name string) ([]string, UserState, error) {
 
 	out := make([]string, len(s.state.Folders))
 	copy(out, s.state.Folders)
-	return out, s.state, nil
+	return out, s.cloneStateLocked(), nil
 }
 
 // MoveBookmarkToFolder reassigns a bookmark to a folder and relocates its Markdown output file.
@@ -231,10 +231,10 @@ func (s *Store) MoveBookmarkToFolder(bookmarkID, rawFolder string) (*Bookmark, U
 			_ = s.syncBookmarkOutputFileLocked(bm)
 			_ = s.saveLocked()
 			cp := *bm
-			return &cp, s.state, nil
+			return &cp, s.cloneStateLocked(), nil
 		}
 	}
-	return nil, s.state, errors.New("bookmark not found")
+	return nil, s.cloneStateLocked(), errors.New("bookmark not found")
 }
 
 // UpdateBookmarkTags adds/replaces custom user tags or re-rolls the playful useless tag.
@@ -289,9 +289,9 @@ func (s *Store) UpdateBookmarkTags(bookmarkID string, addTag, removeTag string, 
 		_ = s.syncBookmarkOutputFileLocked(bm)
 		_ = s.saveLocked()
 		cp := *bm
-		return &cp, s.state, nil
+		return &cp, s.cloneStateLocked(), nil
 	}
-	return nil, s.state, errors.New("bookmark not found")
+	return nil, s.cloneStateLocked(), errors.New("bookmark not found")
 }
 
 // InspectImageArtifact marks an image inside a checkpoint as visually inspected,
@@ -306,7 +306,7 @@ func (s *Store) InspectImageArtifact(bookmarkID string, checkpointIdx int, image
 			continue
 		}
 		if checkpointIdx < 0 || checkpointIdx >= len(bm.Checkpoints) {
-			return nil, s.state, nil, false, fmt.Errorf("checkpoint index %d out of range", checkpointIdx)
+			return nil, s.cloneStateLocked(), nil, false, fmt.Errorf("checkpoint index %d out of range", checkpointIdx)
 		}
 		cp := &bm.Checkpoints[checkpointIdx]
 		for ii := range cp.Images {
@@ -340,11 +340,11 @@ func (s *Store) InspectImageArtifact(bookmarkID string, checkpointIdx int, image
 			_ = s.syncBookmarkOutputFileLocked(bm)
 			_ = s.saveLocked()
 			copyBM := *bm
-			return &copyBM, s.state, newBadges, !wasInspected, nil
+			return &copyBM, s.cloneStateLocked(), newBadges, !wasInspected, nil
 		}
-		return nil, s.state, nil, false, errors.New("image artifact not found")
+		return nil, s.cloneStateLocked(), nil, false, errors.New("image artifact not found")
 	}
-	return nil, s.state, nil, false, errors.New("bookmark not found")
+	return nil, s.cloneStateLocked(), nil, false, errors.New("bookmark not found")
 }
 
 // GetFileTree builds a VS Code-style folder -> written Markdown file tree.
