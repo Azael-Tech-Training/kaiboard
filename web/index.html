@@ -2,7 +2,7 @@
 <html lang="en" data-theme="light">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Keybr · Touch Typing Practice &amp; Speed Test — Reverse Engineered</title>
   <link rel="stylesheet" href="/styles.css">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -50,6 +50,12 @@
     </div>
 
     <div class="header-right">
+      <div class="account-menu hidden" id="accountMenu" data-testid="account-menu">
+        <img class="account-avatar hidden" id="accountAvatar" src="" alt="" referrerpolicy="no-referrer" />
+        <span class="account-initials" id="accountInitials" aria-hidden="true">U</span>
+        <span class="account-email" id="accountEmail" data-testid="account-user-email"></span>
+        <button type="button" class="btn-logout" id="btnLogout" data-testid="btn-logout" title="Sign out">Sign out</button>
+      </div>
       <button type="button" class="btn btn-icon" id="soundToggle" data-testid="sound-toggle" title="Toggle Mechanical Keyboard Audio">
         <span id="soundIcon">🔊</span>
       </button>
@@ -59,15 +65,45 @@
     </div>
   </header>
 
+  <!-- Google Sign-In Gate (shown when Google Auth is enabled and user is signed out) -->
+  <section class="auth-gate hidden" id="authGate" data-testid="auth-gate" aria-label="Sign in to Kaiboard">
+    <div class="auth-card">
+      <div class="auth-brand">
+        <span class="auth-brand-icon" aria-hidden="true">⌨</span>
+        <div>
+          <h1 class="auth-title">Welcome to Kaiboard</h1>
+          <p class="auth-subtitle">Touch typing practice &amp; bookmark quests, synced privately to your account.</p>
+        </div>
+      </div>
+
+      <p class="auth-mobile-hint">On mobile, sign in to save &amp; organize bookmark links for your desktop typing sessions.</p>
+
+      <div class="auth-error hidden" id="authGateError" data-testid="auth-gate-error" role="alert"></div>
+
+      <a class="btn-google-signin" id="btnGoogleLogin" data-testid="btn-google-login" href="/auth/google/login">
+        <svg class="google-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.3h6.44a5.5 5.5 0 0 1-2.39 3.61v3h3.87c2.26-2.08 3.57-5.15 3.57-8.64z"/>
+          <path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.87-3c-1.07.72-2.45 1.15-4.06 1.15-3.12 0-5.77-2.11-6.72-4.95H1.28v3.09A12 12 0 0 0 12 24z"/>
+          <path fill="#FBBC05" d="M5.28 14.29A7.2 7.2 0 0 1 4.9 12c0-.79.14-1.56.38-2.29V6.62H1.28A12 12 0 0 0 0 12c0 1.94.46 3.77 1.28 5.38l4-3.09z"/>
+          <path fill="#EA4335" d="M12 4.75c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.28 6.62l4 3.09C6.23 6.86 8.88 4.75 12 4.75z"/>
+        </svg>
+        <span>Continue with Google</span>
+      </a>
+
+      <p class="auth-footnote">Each Google account keeps its own private bookmarks, folders, XP, and typing progress.</p>
+    </div>
+  </section>
+
   <!-- App Workspace Shell: VS Code Explorer Sidebar + Main Practice Viewport -->
-  <div class="app-workspace">
+  <div class="app-workspace" id="appWorkspace">
+    <div class="explorer-backdrop hidden" id="explorerBackdrop" aria-hidden="true"></div>
     <!-- VS Code-style File Explorer Sidebar (toggled with Cmd+B / Ctrl+B) -->
     <aside class="vscode-explorer hidden" id="vscodeExplorer" data-testid="vscode-explorer" aria-label="Bookmark Library File Explorer">
       <div class="explorer-header">
         <span class="explorer-heading">EXPLORER · LIBRARY</span>
         <div class="explorer-header-actions">
           <button type="button" class="explorer-icon-btn" id="btnNewFolder" data-testid="btn-new-folder" title="New Bookmark Folder">+ Folder</button>
-          <button type="button" class="explorer-icon-btn" id="btnCloseExplorer" title="Close Explorer (⌘B)">×</button>
+          <button type="button" class="explorer-icon-btn" id="btnCloseExplorer" data-testid="btn-close-explorer" title="Close Explorer (⌘B)">×</button>
         </div>
       </div>
 
@@ -158,10 +194,20 @@
 
         <!-- 1b. Bookmark Library, Quests, Checkpoints & Rabbit Holes Panel (Bookmarks Mode) -->
         <section class="bookmarks-panel hidden" id="bookmarksPanel" data-testid="bookmarks-panel">
+          <!-- Mobile Bookmark-Only Notice (typing practice disabled on mobile viewports) -->
+          <div class="mobile-typing-notice hidden" id="mobileTypingNotice" data-testid="mobile-typing-notice" role="status">
+            <span class="mobile-notice-icon" aria-hidden="true">📱</span>
+            <div class="mobile-notice-copy">
+              <strong>Mobile Bookmark Mode</strong>
+              <span>Touch typing is desktop-only. Save &amp; organize links here to practice on your computer.</span>
+            </div>
+          </div>
+
           <!-- Scrape / Add URL Bar (Web, X, PDF) -->
           <form class="bookmark-ingest-bar" id="bookmarkForm" data-testid="bookmark-form">
             <input
               type="url"
+              inputmode="url"
               class="bookmark-url-input"
               id="bookmarkUrlInput"
               data-testid="bookmark-url-input"

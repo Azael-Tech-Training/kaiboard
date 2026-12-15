@@ -180,6 +180,13 @@ class KeybrApp {
     this.sound = new SoundFX();
     this.mode = "practice"; // "practice" | "bookmarks"
 
+    // Auth & Mobile Viewport state
+    this.authEnabled = false;
+    this.authenticated = true;
+    this.currentUser = null;
+    this.mobileQuery = window.matchMedia("(max-width: 768px)");
+    this.isMobile = this.mobileQuery.matches;
+
     // Practice state
     this.lessonText = "";
     this.targetKey = "E";
@@ -210,7 +217,18 @@ class KeybrApp {
     this.timerInterval = null;
     this.sse = null;
 
-    // DOM Elements — Header, Explorer & Modes
+    // DOM Elements — Header, Auth, Explorer & Modes
+    this.appWorkspace = document.getElementById("appWorkspace");
+    this.authGate = document.getElementById("authGate");
+    this.authGateError = document.getElementById("authGateError");
+    this.btnGoogleLogin = document.getElementById("btnGoogleLogin");
+    this.accountMenu = document.getElementById("accountMenu");
+    this.accountAvatar = document.getElementById("accountAvatar");
+    this.accountInitials = document.getElementById("accountInitials");
+    this.accountEmail = document.getElementById("accountEmail");
+    this.btnLogout = document.getElementById("btnLogout");
+    this.explorerBackdrop = document.getElementById("explorerBackdrop");
+    this.mobileTypingNotice = document.getElementById("mobileTypingNotice");
     this.btnToggleExplorer = document.getElementById("btnToggleExplorer");
     this.btnCloseExplorer = document.getElementById("btnCloseExplorer");
     this.vscodeExplorer = document.getElementById("vscodeExplorer");
@@ -315,9 +333,21 @@ class KeybrApp {
     this.restorePreferences();
     this.renderSvgKeyboard();
     this.setupEventListeners();
+    this.applyViewportMode(false);
+
+    const isAuthed = await this.checkAuth();
+    if (!isAuthed) {
+      return;
+    }
+
     this.connectSSE();
     await this.fetchState();
     await this.refreshFileTree();
+
+    if (this.isMobile) {
+      await this.switchMode("bookmarks", { persist: false });
+      return;
+    }
 
     const savedMode = this.readPref("kaiboard.mode");
     if (savedMode === "bookmarks") {
@@ -326,6 +356,151 @@ class KeybrApp {
       await this.loadNewLesson();
       this.focusInput();
     }
+  }
+
+  async checkAuth() {
+    const params = new URLSearchParams(window.location.search);
+    const authErrCode = params.get("auth_error");
+    if (authErrCode) {
+      params.delete("auth_error");
+      const cleanUrl = window.location.pathname + (params.toString() ? `?${params.toString()}` : "");
+      window.history.replaceState({}, "", cleanUrl);
+    }
+
+    try {
+      const res = await fetch("/api/auth/me", { cache: "no-store" });
+      if (!res.ok) {
+        return true;
+      }
+      const data = await res.json();
+      this.authEnabled = Boolean(data.authEnabled);
+      this.authenticated = Boolean(data.authenticated);
+      this.currentUser = data.user || null;
+
+      if (data.loginUrl && this.btnGoogleLogin) {
+        this.btnGoogleLogin.setAttribute("href", data.loginUrl);
+      }
+
+      if (this.authEnabled && !this.authenticated) {
+        this.showAuthGate(this.formatAuthError(authErrCode));
+        return false;
+      }
+
+      this.hideAuthGate(this.authEnabled ? this.currentUser : null);
+      return true;
+    } catch (err) {
+      console.error("Failed to check auth:", err);
+      return true;
+    }
+  }
+
+  formatAuthError(code) {
+    if (!code) return "";
+    const messages = {
+      access_denied: "Google sign-in was cancelled. Try again when ready.",
+      invalid_state: "Your sign-in session expired. Please try signing in again.",
+      state_expired: "Your sign-in session expired. Please try signing in again.",
+      oauth_not_configured: "Google OAuth is not configured on this server yet.",
+      unverified_email: "Please use a Google account with a verified email address.",
+      token_exchange_failed: "Could not complete sign-in with Google. Please try again.",
+      userinfo_failed: "Could not read your Google profile. Please try again.",
+    };
+    return messages[code] || `Sign-in failed (${code}). Please try again.`;
+  }
+
+  showAuthGate(errorMessage = "") {
+    this.authenticated = false;
+    document.body.classList.add("auth-locked");
+    this.authGate.classList.remove("hidden");
+    this.appWorkspace.classList.add("hidden");
+    this.accountMenu.classList.add("hidden");
+    this.hiddenInput.blur();
+
+    if (errorMessage) {
+      this.authGateError.textContent = errorMessage;
+      this.authGateError.classList.remove("hidden");
+    } else {
+      this.authGateError.textContent = "";
+      this.authGateError.classList.add("hidden");
+    }
+  }
+
+  hideAuthGate(user) {
+    this.authenticated = true;
+    document.body.classList.remove("auth-locked");
+    this.authGate.classList.add("hidden");
+    this.appWorkspace.classList.remove("hidden");
+
+    if (user && this.authEnabled) {
+      this.accountMenu.classList.remove("hidden");
+      const label = user.email || user.name || "Signed in";
+      this.accountEmail.textContent = label;
+      this.accountEmail.title = user.name ? `${user.name} (${user.email})` : label;
+
+      const initial = (user.name || user.email || "U").trim().charAt(0).toUpperCase() || "U";
+      this.accountInitials.textContent = initial;
+
+      if (user.picture) {
+        this.accountAvatar.src = user.picture;
+        this.accountAvatar.alt = user.name || label;
+        this.accountAvatar.classList.remove("hidden");
+        this.accountInitials.classList.add("hidden");
+      } else {
+        this.accountAvatar.classList.add("hidden");
+        this.accountInitials.classList.remove("hidden");
+      }
+    } else {
+      this.accountMenu.classList.add("hidden");
+    }
+  }
+
+  async logout() {
+    try {
+      await fetch("/auth/logout", { method: "POST" });
+    } catch (err) {
+      console.error("Logout failed:", err);
+    }
+    if (this.sse) {
+      try { this.sse.close(); } catch (_) {}
+      this.sse = null;
+    }
+    this.currentUser = null;
+    this.bookmarks = [];
+    this.activeBookmark = null;
+    this.fileTree = [];
+    this.lessonText = "";
+    this.toggleExplorer(false);
+    this.showAuthGate("");
+  }
+
+  applyViewportMode(handleModeSwitch = true) {
+    this.isMobile = this.mobileQuery.matches;
+    document.body.classList.toggle("mobile-mode", this.isMobile);
+    if (this.mobileTypingNotice) {
+      this.mobileTypingNotice.classList.toggle("hidden", !this.isMobile);
+    }
+    if (this.bookmarkScrapeBtn) {
+      this.bookmarkScrapeBtn.textContent = this.isMobile ? "Save Bookmark" : "Add & Start";
+    }
+
+    if (this.isMobile) {
+      this.hiddenInput.disabled = true;
+      this.hiddenInput.blur();
+      this.focusOverlay.classList.add("hidden");
+      if (this.libraryCollapsed) {
+        this.libraryCollapsed = false;
+        this.applyLibraryCollapsedState();
+      }
+      if (handleModeSwitch && this.authenticated && this.mode !== "bookmarks") {
+        this.switchMode("bookmarks", { persist: false });
+      }
+    } else {
+      this.hiddenInput.disabled = false;
+      if (this.explorerBackdrop) {
+        this.explorerBackdrop.classList.add("hidden");
+      }
+    }
+    this.applyExplorerState();
   }
 
   readPref(key) {
@@ -374,6 +549,9 @@ class KeybrApp {
   applyExplorerState() {
     this.vscodeExplorer.classList.toggle("hidden", !this.explorerOpen);
     this.btnToggleExplorer.classList.toggle("active", this.explorerOpen);
+    if (this.explorerBackdrop) {
+      this.explorerBackdrop.classList.toggle("hidden", !(this.explorerOpen && this.isMobile));
+    }
   }
 
   async toggleExplorer(forceState = null) {
@@ -446,6 +624,23 @@ class KeybrApp {
   }
 
   setupEventListeners() {
+    // Auth & Mobile Viewport listeners
+    if (this.btnLogout) {
+      this.btnLogout.addEventListener("click", () => this.logout());
+    }
+    if (this.accountAvatar) {
+      this.accountAvatar.addEventListener("error", () => {
+        this.accountAvatar.classList.add("hidden");
+        this.accountInitials.classList.remove("hidden");
+      });
+    }
+    if (this.explorerBackdrop) {
+      this.explorerBackdrop.addEventListener("click", () => this.toggleExplorer(false));
+    }
+    if (this.mobileQuery && typeof this.mobileQuery.addEventListener === "function") {
+      this.mobileQuery.addEventListener("change", () => this.applyViewportMode(true));
+    }
+
     // VS Code Explorer Sidebar toggle (Button + Cmd+B / Ctrl+B)
     this.btnToggleExplorer.addEventListener("click", () => this.toggleExplorer());
     this.btnCloseExplorer.addEventListener("click", () => this.toggleExplorer(false));
@@ -573,18 +768,19 @@ class KeybrApp {
     this.typingSection.addEventListener("click", () => this.focusInput());
     this.focusOverlay.addEventListener("click", () => this.focusInput());
     window.addEventListener("keydown", (e) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "b") {
-        e.preventDefault();
-        this.toggleExplorer();
-        return;
-      }
       if (e.key === "Escape" && this.isAnyModalOpen()) {
         e.preventDefault();
         this.closeImageLightbox();
         this.closeOutputViewer();
         return;
       }
-      if (this.isAnyModalOpen()) return;
+      if (!this.authenticated) return;
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "b") {
+        e.preventDefault();
+        this.toggleExplorer();
+        return;
+      }
+      if (this.isMobile || this.isAnyModalOpen()) return;
 
       const activeTag = document.activeElement ? document.activeElement.tagName : "";
       if (activeTag === "INPUT" || activeTag === "SELECT" || activeTag === "BUTTON") {
@@ -596,7 +792,7 @@ class KeybrApp {
     });
 
     this.hiddenInput.addEventListener("blur", () => {
-      if (this.isAnyModalOpen()) return;
+      if (this.isMobile || !this.authenticated || this.isAnyModalOpen()) return;
       const activeTag = document.activeElement ? document.activeElement.tagName : "";
       // Don't dim the typing area while user is interacting with bookmark form/sidebar
       if (activeTag === "INPUT" || activeTag === "BUTTON" || activeTag === "SELECT") {
@@ -653,9 +849,14 @@ class KeybrApp {
     });
   }
 
-  async switchMode(mode) {
+  async switchMode(mode, opts = { persist: true }) {
+    if (this.isMobile && mode !== "bookmarks") {
+      mode = "bookmarks";
+    }
     this.mode = mode;
-    this.writePref("kaiboard.mode", mode);
+    if (opts.persist !== false && !this.isMobile) {
+      this.writePref("kaiboard.mode", mode);
+    }
     this.tabPractice.classList.toggle("active", mode === "practice");
     this.tabBookmarks.classList.toggle("active", mode === "bookmarks");
 
@@ -673,6 +874,11 @@ class KeybrApp {
       this.focusInput();
     } else {
       await this.refreshBookmarks();
+      if (this.isMobile) {
+        this.lessonText = "";
+        this.focusOverlay.classList.add("hidden");
+        return;
+      }
       if (this.activeBookmark) {
         this.loadActiveCheckpointIntoBuffer();
         this.focusInput();
@@ -686,6 +892,7 @@ class KeybrApp {
   }
 
   focusInput() {
+    if (this.isMobile || !this.authenticated) return;
     this.sound.init();
     this.hiddenInput.focus();
     this.focusOverlay.classList.add("hidden");
@@ -783,6 +990,10 @@ class KeybrApp {
   async fetchState() {
     try {
       const res = await fetch("/api/state");
+      if (res.status === 401 && this.authEnabled) {
+        this.showAuthGate("Your session expired. Please sign in again.");
+        return;
+      }
       if (res.ok) {
         const state = await res.json();
         this.updateStateView(state);
@@ -1018,6 +1229,9 @@ class KeybrApp {
       const res = await fetch(`/api/bookmarks/${encodeURIComponent(bookmarkID)}/output`);
       if (!res.ok) return;
       const data = await res.json();
+      if (this.isMobile && this.explorerOpen) {
+        this.toggleExplorer(false);
+      }
       this.activeOutputBookmarkId = bookmarkID;
       this.outputFilePath.textContent = data.path;
       this.outputFileContent.textContent = data.content;
@@ -1139,6 +1353,10 @@ class KeybrApp {
   async refreshBookmarks() {
     try {
       const res = await fetch("/api/bookmarks");
+      if (res.status === 401 && this.authEnabled) {
+        this.showAuthGate("Your session expired. Please sign in again.");
+        return;
+      }
       if (!res.ok) return;
       const data = await res.json();
       this.bookmarks = data.bookmarks || [];
@@ -1151,6 +1369,11 @@ class KeybrApp {
         this.renderExplorerTree();
       }
       if (data.gamelogy) this.renderGamelogyHud(data.gamelogy);
+
+      if (this.isMobile) {
+        this.renderBookmarkList();
+        return;
+      }
 
       const targetId = (this.activeBookmark && this.bookmarks.some((b) => b.id === this.activeBookmark.id))
         ? this.activeBookmark.id
@@ -1172,8 +1395,13 @@ class KeybrApp {
   }
 
   async scrapeBookmark(url, opts = {}) {
-    const queueOnly = Boolean(opts.queueOnly);
-    this.setBookmarkStatus("Scraping source, building subtitle checkpoints, images & rabbit holes...", false);
+    const queueOnly = this.isMobile ? true : Boolean(opts.queueOnly);
+    this.setBookmarkStatus(
+      this.isMobile
+        ? "Saving bookmark link to your library..."
+        : "Scraping source, building subtitle checkpoints, images & rabbit holes...",
+      false
+    );
     this.bookmarkScrapeBtn.disabled = true;
     this.bookmarkQueueBtn.disabled = true;
 
@@ -1190,6 +1418,11 @@ class KeybrApp {
           queueOnly,
         }),
       });
+
+      if (res.status === 401 && this.authEnabled) {
+        this.showAuthGate("Your session expired. Please sign in again.");
+        return;
+      }
 
       const data = await res.json();
       if (!res.ok) {
@@ -1208,6 +1441,15 @@ class KeybrApp {
       }
 
       this.bookmarkUrlInput.value = "";
+
+      if (this.isMobile) {
+        this.setBookmarkStatus(
+          `Saved to "${scrapedBM.folder}": "${scrapedBM.title}" [${scrapedBM.sourceType}] — ready for desktop typing`,
+          false
+        );
+        this.renderBookmarkList();
+        return;
+      }
 
       if (queueOnly && this.activeBookmark) {
         this.setBookmarkStatus(
@@ -1452,6 +1694,7 @@ class KeybrApp {
             <span>${bm.totalWords || 0}w</span>
           </div>
           <div class="card-actions-group">
+            <a class="btn-stage-nav mobile-open-link" href="${this.escapeAttr(bm.url)}" target="_blank" rel="noopener noreferrer" data-testid="bookmark-external-link">Open ↗</a>
             <button type="button" class="btn-stage-nav" data-testid="bookmark-view-output-btn" title="View written Markdown output file">📄</button>
             <button type="button" class="btn-card-open" data-testid="bookmark-open-btn">${actionLabel}</button>
           </div>
@@ -1817,7 +2060,7 @@ class KeybrApp {
   }
 
   handleKeyDown(e) {
-    if (!this.lessonText) return;
+    if (this.isMobile || !this.authenticated || !this.lessonText) return;
 
     if (e.ctrlKey && e.key === "ArrowLeft") {
       e.preventDefault();

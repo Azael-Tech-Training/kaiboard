@@ -89,3 +89,19 @@ Then the Explorer displays `Papers` containing the bookmark's `.md` output file,
 Given the user is in the Bookmarks section.
 When the user scrapes the X article example (`https://x.com/danhollick/status/2126247678971437136`) and the PDF example (`https://www.cs.unc.edu/techreports/86-020.pdf`), re-rolls a useless tag, and clicks the `X` and `PDF` source filter chips.
 Then each bookmark is auto-tagged with its source tag (`x` or `pdf`) plus a playful useless tag, re-rolling updates the useless tag, the X article shows its extracted images and subtitle checkpoints, and source filter chips isolate matching bookmarks cleanly.
+
+## qa-sc-301 — Mobile Responsive View: Typing Disabled & Bookmark Link Recording Enabled
+
+Given the user opens Kaiboard on a mobile viewport (e.g. 390x844).
+When the page loads.
+Then the touch typing canvas, virtual SVG keyboard, practice metrics, and Practice tab are hidden/disabled, a Mobile Bookmark Mode notice is displayed, and the user can paste and save new bookmark links, view saved links, filter by source, open the slide-over Explorer drawer to create folders, and inspect Markdown outputs without triggering typing input.
+
+## qa-sc-302 — Google Auth Gate, Legacy Owner Data Linking & Multi-Account Bookmark Isolation
+
+Given Kaiboard is running with Google Auth enabled and pre-existing legacy bookmark data on disk linked to `KAIBOARD_OWNER_EMAIL`.
+When an unauthenticated user visits the app.
+Then the Google Sign-In gate is displayed and protected API requests return 401.
+When the owner signs in with their Google account.
+Then their account inherits all pre-existing bookmarks intact.
+When a second Google account signs in on a separate browser context.
+Then the second account starts with an isolated empty bookmark library, can add its own bookmarks without affecting the owner's library, and signing out returns to the Google Sign-In gate.

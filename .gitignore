@@ -11,4 +11,5 @@ test-results/
 tmp/
 bin/
 data/
+client_secret_*.json
 

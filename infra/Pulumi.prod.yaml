@@ -7,4 +7,6 @@ config:
   kaiboard-infra:containerDataPath: /data
   kaiboard-infra:memoryLimit: 128m
   kaiboard-infra:deployRevision: initial
+  kaiboard-infra:triggerDeploy: "true"
+  kaiboard-infra:ownerEmail: galfan18kasec@gmail.com
 encryptionsalt: v1:zSYK4m1TD60=:v1:lT+BpdcS0xJ1Aqua:9wAf5tm+8XwgNZaa43E824/hprfUIg==

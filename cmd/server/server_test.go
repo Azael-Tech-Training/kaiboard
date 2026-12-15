@@ -8,24 +8,31 @@ import (
 	"strings"
 	"testing"
 
+	"kaiboard/internal/auth"
 	"kaiboard/internal/generator"
 	"kaiboard/internal/hub"
 	"kaiboard/internal/scraper"
 	"kaiboard/internal/store"
 )
 
-func TestServer_APIEndpoints(t *testing.T) {
-	tempDir, err := os.MkdirTemp("", "kaiboard-server-test-*")
+func newTestMux(t *testing.T, dataDir string, ownerEmail string, authCfg auth.Config) *http.ServeMux {
+	t.Helper()
+	mgr, err := store.NewManager(dataDir, ownerEmail)
 	if err != nil {
-		t.Fatalf("failed to create temp dir: %v", err)
+		t.Fatalf("NewManager: %v", err)
 	}
-	defer os.RemoveAll(tempDir)
+	if authCfg.DataDir == "" {
+		authCfg.DataDir = dataDir
+	}
+	authSvc, err := auth.NewService(authCfg)
+	if err != nil {
+		t.Fatalf("NewService: %v", err)
+	}
+	return buildMux(mgr, authSvc, hub.New(), generator.New(), scraper.New())
+}
 
-	s, _ := store.NewStore(tempDir)
-	h := hub.New()
-	gen := generator.New()
-	sc := scraper.New()
-	mux := buildMux(s, h, gen, sc)
+func TestServer_APIEndpoints(t *testing.T) {
+	mux := newTestMux(t, t.TempDir(), "", auth.Config{})
 
 	// 1. GET /api/state
 	reqState := httptest.NewRequest("GET", "/api/state", nil)
@@ -76,17 +83,7 @@ func TestServer_APIEndpoints(t *testing.T) {
 func TestServer_BookmarkCheckpointAndRabbitHoleEndpoints(t *testing.T) {
 	t.Setenv("KAIBOARD_SCRAPE_MODE", "fixture")
 
-	tempDir, err := os.MkdirTemp("", "kaiboard-bm-api-test-*")
-	if err != nil {
-		t.Fatalf("failed to create temp dir: %v", err)
-	}
-	defer os.RemoveAll(tempDir)
-
-	s, _ := store.NewStore(tempDir)
-	h := hub.New()
-	gen := generator.New()
-	sc := scraper.New()
-	mux := buildMux(s, h, gen, sc)
+	mux := newTestMux(t, t.TempDir(), "", auth.Config{})
 
 	// 1. POST /api/bookmarks with sockpuppet example URL
 	createBody := strings.NewReader(`{"url":"https://sockpuppet.org/blog/2026/08/20/stop-making-tuis/"}`)
@@ -169,17 +166,7 @@ func TestServer_BookmarkCheckpointAndRabbitHoleEndpoints(t *testing.T) {
 func TestServer_FoldersTagsImagesAndOutputEndpoints(t *testing.T) {
 	t.Setenv("KAIBOARD_SCRAPE_MODE", "fixture")
 
-	tempDir, err := os.MkdirTemp("", "kaiboard-folders-api-test-*")
-	if err != nil {
-		t.Fatalf("failed to create temp dir: %v", err)
-	}
-	defer os.RemoveAll(tempDir)
-
-	s, _ := store.NewStore(tempDir)
-	h := hub.New()
-	gen := generator.New()
-	sc := scraper.New()
-	mux := buildMux(s, h, gen, sc)
+	mux := newTestMux(t, t.TempDir(), "", auth.Config{})
 
 	// 1. Create folder
 	reqFolder := httptest.NewRequest("POST", "/api/folders", strings.NewReader(`{"name":"Papers"}`))
@@ -242,11 +229,7 @@ func TestServer_FoldersTagsImagesAndOutputEndpoints(t *testing.T) {
 }
 
 func TestServer_EmbeddedUIAndHealth(t *testing.T) {
-	s, err := store.NewStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	mux := buildMux(s, hub.New(), generator.New(), scraper.New())
+	mux := newTestMux(t, t.TempDir(), "", auth.Config{})
 
 	// Run from a directory without web/ to prove assets are embedded.
 	wd, _ := os.Getwd()
@@ -280,16 +263,148 @@ func TestServer_EmbeddedUIAndHealth(t *testing.T) {
 	}
 }
 
-func TestServer_TestResetDisabledByDefault(t *testing.T) {
+func TestServer_TestEndpointsDisabledByDefault(t *testing.T) {
 	t.Setenv("KAIBOARD_ENABLE_TEST_RESET", "")
-	s, err := store.NewStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	mux := buildMux(s, hub.New(), generator.New(), scraper.New())
+	mux := newTestMux(t, t.TempDir(), "", auth.Config{})
+
 	w := httptest.NewRecorder()
 	mux.ServeHTTP(w, httptest.NewRequest("POST", "/api/test/reset", nil))
 	if w.Code != http.StatusNotFound {
 		t.Fatalf("expected 404 when reset is not enabled, got %d", w.Code)
+	}
+
+	wLogin := httptest.NewRecorder()
+	mux.ServeHTTP(wLogin, httptest.NewRequest("POST", "/api/test/login", strings.NewReader(`{"email":"a@b.com"}`)))
+	if wLogin.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 when test auth is not enabled, got %d", wLogin.Code)
+	}
+}
+
+func TestServer_MultiAccountAuthAndBookmarkIsolation(t *testing.T) {
+	t.Setenv("KAIBOARD_SCRAPE_MODE", "fixture")
+
+	dataDir := t.TempDir()
+
+	// Pre-seed legacy bookmark before auth is enabled
+	legacyStore, err := store.NewStore(dataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacyArt, _ := scraper.FixtureArticle(scraper.ExampleURL)
+	legacyBM, _, _ := legacyStore.SaveBookmark(legacyArt, "", "", "")
+
+	// Boot server with auth enabled and owner email linked to legacy data
+	mux := newTestMux(t, dataDir, "galfan18kasec@gmail.com", auth.Config{
+		EnableTestAuth: true,
+	})
+
+	// 1. Unauthenticated requests to protected endpoints must return 401
+	for _, endpoint := range []string{"/api/state", "/api/bookmarks", "/api/folders", "/events"} {
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("GET", endpoint, nil))
+		if w.Code != http.StatusUnauthorized {
+			t.Fatalf("GET %s without cookie: expected 401, got %d", endpoint, w.Code)
+		}
+	}
+
+	// /api/auth/me reports authEnabled=true, authenticated=false
+	wMe := httptest.NewRecorder()
+	mux.ServeHTTP(wMe, httptest.NewRequest("GET", "/api/auth/me", nil))
+	var meResp struct {
+		AuthEnabled   bool `json:"authEnabled"`
+		Authenticated bool `json:"authenticated"`
+	}
+	if err := json.NewDecoder(wMe.Body).Decode(&meResp); err != nil {
+		t.Fatal(err)
+	}
+	if !meResp.AuthEnabled || meResp.Authenticated {
+		t.Fatalf("unexpected unauthenticated /api/auth/me: %+v", meResp)
+	}
+
+	// 2. Sign in as Owner -> sees legacy bookmark!
+	ownerLoginW := httptest.NewRecorder()
+	mux.ServeHTTP(ownerLoginW, httptest.NewRequest("POST", "/api/test/login", strings.NewReader(`{"sub":"sub-owner","email":"galfan18kasec@gmail.com","name":"Gelaz"}`)))
+	if ownerLoginW.Code != http.StatusOK {
+		t.Fatalf("owner login failed: %d %s", ownerLoginW.Code, ownerLoginW.Body.String())
+	}
+	ownerCookie := ownerLoginW.Result().Cookies()[0]
+
+	reqOwnerBMs := httptest.NewRequest("GET", "/api/bookmarks", nil)
+	reqOwnerBMs.AddCookie(ownerCookie)
+	wOwnerBMs := httptest.NewRecorder()
+	mux.ServeHTTP(wOwnerBMs, reqOwnerBMs)
+	if wOwnerBMs.Code != http.StatusOK {
+		t.Fatalf("owner GET /api/bookmarks: %d", wOwnerBMs.Code)
+	}
+	var ownerBMsResp struct {
+		Bookmarks []store.Bookmark `json:"bookmarks"`
+	}
+	_ = json.NewDecoder(wOwnerBMs.Body).Decode(&ownerBMsResp)
+	if len(ownerBMsResp.Bookmarks) != 1 || ownerBMsResp.Bookmarks[0].ID != legacyBM.ID {
+		t.Fatalf("expected owner to inherit legacy bookmark %s, got %+v", legacyBM.ID, ownerBMsResp.Bookmarks)
+	}
+
+	// 3. Sign in as Account B -> starts with 0 bookmarks, adds PDF bookmark
+	userBLoginW := httptest.NewRecorder()
+	mux.ServeHTTP(userBLoginW, httptest.NewRequest("POST", "/api/test/login", strings.NewReader(`{"sub":"sub-b","email":"other@gmail.com","name":"Other User"}`)))
+	if userBLoginW.Code != http.StatusOK {
+		t.Fatalf("user B login failed: %d", userBLoginW.Code)
+	}
+	userBCookie := userBLoginW.Result().Cookies()[0]
+
+	reqBBMs := httptest.NewRequest("GET", "/api/bookmarks", nil)
+	reqBBMs.AddCookie(userBCookie)
+	wBBMs := httptest.NewRecorder()
+	mux.ServeHTTP(wBBMs, reqBBMs)
+	var bBMsResp struct {
+		Bookmarks []store.Bookmark `json:"bookmarks"`
+	}
+	_ = json.NewDecoder(wBBMs.Body).Decode(&bBMsResp)
+	if len(bBMsResp.Bookmarks) != 0 {
+		t.Fatalf("expected User B to start with 0 bookmarks, got %d", len(bBMsResp.Bookmarks))
+	}
+
+	// User B tries to read or delete Owner's bookmark -> 404
+	reqBReadOwner := httptest.NewRequest("GET", "/api/bookmarks/"+legacyBM.ID, nil)
+	reqBReadOwner.AddCookie(userBCookie)
+	wBReadOwner := httptest.NewRecorder()
+	mux.ServeHTTP(wBReadOwner, reqBReadOwner)
+	if wBReadOwner.Code != http.StatusNotFound {
+		t.Fatalf("User B should get 404 for Owner's bookmark, got %d", wBReadOwner.Code)
+	}
+
+	// User B adds a PDF bookmark
+	reqBCreate := httptest.NewRequest("POST", "/api/bookmarks", strings.NewReader(`{"url":"https://www.cs.unc.edu/techreports/86-020.pdf","queueOnly":true}`))
+	reqBCreate.AddCookie(userBCookie)
+	wBCreate := httptest.NewRecorder()
+	mux.ServeHTTP(wBCreate, reqBCreate)
+	if wBCreate.Code != http.StatusCreated {
+		t.Fatalf("User B bookmark create failed: %d %s", wBCreate.Code, wBCreate.Body.String())
+	}
+
+	// Owner still sees ONLY their 1 legacy bookmark
+	reqOwnerBMs2 := httptest.NewRequest("GET", "/api/bookmarks", nil)
+	reqOwnerBMs2.AddCookie(ownerCookie)
+	wOwnerBMs2 := httptest.NewRecorder()
+	mux.ServeHTTP(wOwnerBMs2, reqOwnerBMs2)
+	var ownerBMsResp2 struct {
+		Bookmarks []store.Bookmark `json:"bookmarks"`
+	}
+	_ = json.NewDecoder(wOwnerBMs2.Body).Decode(&ownerBMsResp2)
+	if len(ownerBMsResp2.Bookmarks) != 1 || ownerBMsResp2.Bookmarks[0].ID != legacyBM.ID {
+		t.Fatalf("expected Owner bookmarks unaffected by User B, got %+v", ownerBMsResp2.Bookmarks)
+	}
+
+	// 4. Logout clears cookie
+	logoutReq := httptest.NewRequest("POST", "/auth/logout", nil)
+	logoutReq.AddCookie(ownerCookie)
+	logoutW := httptest.NewRecorder()
+	mux.ServeHTTP(logoutW, logoutReq)
+	if logoutW.Code != http.StatusOK {
+		t.Fatalf("logout expected 200, got %d", logoutW.Code)
+	}
+	cleared := logoutW.Result().Cookies()
+	if len(cleared) == 0 || cleared[0].MaxAge >= 0 {
+		t.Fatalf("expected session cookie to be cleared, got %+v", cleared)
 	}
 }

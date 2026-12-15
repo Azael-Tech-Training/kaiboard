@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"kaiboard/internal/auth"
 	"kaiboard/internal/generator"
 	"kaiboard/internal/hub"
 	"kaiboard/internal/scraper"
@@ -30,12 +31,25 @@ var version = "dev"
 func main() {
 	port := flag.Int("port", envInt("PORT", 8080), "HTTP server port (env PORT)")
 	dataDir := flag.String("dir", envString("KAIBOARD_DATA_DIR", "./data"), "Directory for user data and state persistence (env KAIBOARD_DATA_DIR)")
+	ownerEmail := flag.String("owner-email", envString("KAIBOARD_OWNER_EMAIL", ""), "Google email linked to legacy root data (env KAIBOARD_OWNER_EMAIL)")
 	flag.Parse()
 
 	// 1. Initialize Core Services
-	dataStore, err := store.NewStore(*dataDir)
+	storeMgr, err := store.NewManager(*dataDir, *ownerEmail)
 	if err != nil {
 		log.Fatalf("Failed to initialize user data store: %v", err)
+	}
+
+	authSvc, err := auth.NewService(auth.Config{
+		ClientID:       os.Getenv("GOOGLE_CLIENT_ID"),
+		ClientSecret:   os.Getenv("GOOGLE_CLIENT_SECRET"),
+		BaseURL:        os.Getenv("KAIBOARD_BASE_URL"),
+		SessionSecret:  os.Getenv("KAIBOARD_SESSION_SECRET"),
+		DataDir:        *dataDir,
+		EnableTestAuth: os.Getenv("KAIBOARD_ENABLE_TEST_AUTH") == "1",
+	})
+	if err != nil {
+		log.Fatalf("Failed to initialize auth service: %v", err)
 	}
 
 	eventHub := hub.New()
@@ -43,14 +57,14 @@ func main() {
 	htmlScraper := scraper.New()
 
 	// 2. Build HTTP ServeMux
-	mux := buildMux(dataStore, eventHub, textGen, htmlScraper)
+	mux := buildMux(storeMgr, authSvc, eventHub, textGen, htmlScraper)
 
 	srv := &http.Server{
 		Addr:              fmt.Sprintf(":%d", *port),
 		Handler:           mux,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
-	printStartupBanner(*port, *dataDir)
+	printStartupBanner(*port, *dataDir, authSvc.Enabled(), storeMgr.OwnerEmail())
 
 	// 3. Graceful shutdown: Coolify/Docker sends SIGTERM on redeploy. Let in-flight
 	// requests (and their synchronous state saves) finish before exiting.
@@ -91,8 +105,26 @@ func envInt(key string, def int) int {
 	return def
 }
 
-func buildMux(s *store.Store, h *hub.Hub, gen *generator.Generator, sc *scraper.Scraper) *http.ServeMux {
+func buildMux(mgr *store.Manager, authSvc *auth.Service, h *hub.Hub, gen *generator.Generator, sc *scraper.Scraper) *http.ServeMux {
 	mux := http.NewServeMux()
+
+	resolveAccount := func(w http.ResponseWriter, r *http.Request) (string, *store.Store, bool) {
+		if authSvc == nil || !authSvc.Enabled() {
+			return store.LocalAccountID, mgr.LocalStore(), true
+		}
+		sess, ok := authSvc.SessionFromRequest(r)
+		if !ok {
+			writeJSONError(w, http.StatusUnauthorized, "authentication required")
+			return "", nil, false
+		}
+		userStore, err := mgr.StoreForAccount(sess.AccountID)
+		if err != nil {
+			authSvc.ClearSessionCookie(w, r)
+			writeJSONError(w, http.StatusUnauthorized, "session expired, please sign in again")
+			return "", nil, false
+		}
+		return sess.AccountID, userStore, true
+	}
 
 	// 1. Static Web UI files (embedded), with SPA fallback to index.html
 	assets := http.FileServerFS(web.Assets)
@@ -111,14 +143,153 @@ func buildMux(s *store.Store, h *hub.Hub, gen *generator.Generator, sc *scraper.
 		http.ServeFileFS(w, r, web.Assets, "index.html")
 	})
 
-	// 2. Real-Time SSE Hub for Browser UI
-	mux.Handle("GET /events", h)
-
 	// Health check endpoint (used by Docker/Coolify healthchecks and the deploy pipeline)
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
 		_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok", "version": version})
+	})
+
+	// 2. Authentication Endpoints (Google OAuth 2.0 + Session Status)
+	mux.HandleFunc("GET /api/auth/me", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+
+		if authSvc == nil || !authSvc.Enabled() {
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"authEnabled":      false,
+				"authenticated":    true,
+				"googleConfigured": false,
+				"testAuthEnabled":  false,
+				"user": map[string]any{
+					"id":      store.LocalAccountID,
+					"email":   "",
+					"name":    "Local Workspace",
+					"isOwner": true,
+				},
+			})
+			return
+		}
+
+		resp := map[string]any{
+			"authEnabled":      true,
+			"authenticated":    false,
+			"googleConfigured": authSvc.GoogleConfigured(),
+			"testAuthEnabled":  authSvc.TestAuthEnabled(),
+			"loginUrl":         "/auth/google/login",
+			"user":             nil,
+		}
+
+		if sess, ok := authSvc.SessionFromRequest(r); ok {
+			if acc, exists := mgr.GetAccount(sess.AccountID); exists {
+				resp["authenticated"] = true
+				resp["user"] = map[string]any{
+					"id":      acc.ID,
+					"email":   acc.Email,
+					"name":    acc.Name,
+					"picture": acc.Picture,
+					"isOwner": acc.IsOwner,
+				}
+			} else {
+				authSvc.ClearSessionCookie(w, r)
+			}
+		}
+
+		_ = json.NewEncoder(w).Encode(resp)
+	})
+
+	mux.HandleFunc("GET /auth/google/login", func(w http.ResponseWriter, r *http.Request) {
+		if authSvc == nil {
+			http.NotFound(w, r)
+			return
+		}
+		authSvc.HandleLogin(w, r)
+	})
+
+	mux.HandleFunc("GET /auth/google/callback", func(w http.ResponseWriter, r *http.Request) {
+		if authSvc == nil {
+			http.NotFound(w, r)
+			return
+		}
+		authSvc.HandleCallback(w, r, func(profile auth.GoogleProfile) (auth.Session, error) {
+			acc, _, err := mgr.ResolveOrCreateGoogleAccount(profile.Sub, profile.Email, profile.Name, profile.Picture)
+			if err != nil {
+				return auth.Session{}, err
+			}
+			return auth.Session{
+				AccountID: acc.ID,
+				Email:     acc.Email,
+				Name:      acc.Name,
+				Picture:   acc.Picture,
+				IsOwner:   acc.IsOwner,
+			}, nil
+		})
+	})
+
+	mux.HandleFunc("POST /auth/logout", func(w http.ResponseWriter, r *http.Request) {
+		if authSvc != nil {
+			authSvc.ClearSessionCookie(w, r)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		_ = json.NewEncoder(w).Encode(map[string]bool{"ok": true})
+	})
+
+	// Test-only login endpoint (for E2E & integration testing multi-account auth without live Google).
+	// Strictly gated behind KAIBOARD_ENABLE_TEST_AUTH=1; returns 404 in production.
+	mux.HandleFunc("POST /api/test/login", func(w http.ResponseWriter, r *http.Request) {
+		if authSvc == nil || !authSvc.TestAuthEnabled() {
+			http.NotFound(w, r)
+			return
+		}
+		var req struct {
+			Sub     string `json:"sub"`
+			Email   string `json:"email"`
+			Name    string `json:"name"`
+			Picture string `json:"picture"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSONError(w, http.StatusBadRequest, "invalid JSON payload")
+			return
+		}
+		if strings.TrimSpace(req.Email) == "" {
+			writeJSONError(w, http.StatusBadRequest, "email is required")
+			return
+		}
+		acc, _, err := mgr.ResolveOrCreateGoogleAccount(req.Sub, req.Email, req.Name, req.Picture)
+		if err != nil {
+			writeJSONError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		if err := authSvc.SetSessionCookie(w, r, auth.Session{
+			AccountID: acc.ID,
+			Email:     acc.Email,
+			Name:      acc.Name,
+			Picture:   acc.Picture,
+			IsOwner:   acc.IsOwner,
+		}); err != nil {
+			writeJSONError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"user": map[string]any{
+				"id":      acc.ID,
+				"email":   acc.Email,
+				"name":    acc.Name,
+				"picture": acc.Picture,
+				"isOwner": acc.IsOwner,
+			},
+		})
+	})
+
+	// 3. Real-Time SSE Hub for Browser UI (scoped per account)
+	mux.HandleFunc("GET /events", func(w http.ResponseWriter, r *http.Request) {
+		accountID, _, ok := resolveAccount(w, r)
+		if !ok {
+			return
+		}
+		h.ServeAccount(w, r, accountID)
 	})
 
 	// Test isolation reset endpoint (for E2E tests).
@@ -128,8 +299,15 @@ func buildMux(s *store.Store, h *hub.Hub, gen *generator.Generator, sc *scraper.
 			http.NotFound(w, r)
 			return
 		}
-		resetState := s.ResetAll()
-		h.Broadcast("lesson:reset", resetState)
+		resetAll := r.URL.Query().Get("all") == "1"
+		targetAccount := store.LocalAccountID
+		if !resetAll && authSvc != nil && authSvc.Enabled() {
+			if sess, ok := authSvc.SessionFromRequest(r); ok {
+				targetAccount = sess.AccountID
+			}
+		}
+		resetState := mgr.ResetForTest(targetAccount, resetAll)
+		h.BroadcastTo(targetAccount, "lesson:reset", resetState)
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"status": "reset",
@@ -137,13 +315,21 @@ func buildMux(s *store.Store, h *hub.Hub, gen *generator.Generator, sc *scraper.
 		})
 	})
 
-	// 3. Practice Mode REST API Endpoints
+	// 4. Practice Mode REST API Endpoints
 	mux.HandleFunc("GET /api/state", func(w http.ResponseWriter, r *http.Request) {
+		_, s, ok := resolveAccount(w, r)
+		if !ok {
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(s.GetState())
 	})
 
 	mux.HandleFunc("GET /api/lesson", func(w http.ResponseWriter, r *http.Request) {
+		_, s, ok := resolveAccount(w, r)
+		if !ok {
+			return
+		}
 		st := s.GetState()
 		text := gen.GenerateLesson(st.UnlockedKeys, st.CurrentKey, 28)
 		resp := map[string]any{
@@ -157,6 +343,10 @@ func buildMux(s *store.Store, h *hub.Hub, gen *generator.Generator, sc *scraper.
 	})
 
 	mux.HandleFunc("POST /api/keystroke", func(w http.ResponseWriter, r *http.Request) {
+		_, s, ok := resolveAccount(w, r)
+		if !ok {
+			return
+		}
 		var req struct {
 			Key string `json:"key"`
 			Hit bool   `json:"hit"`
@@ -176,6 +366,10 @@ func buildMux(s *store.Store, h *hub.Hub, gen *generator.Generator, sc *scraper.
 	})
 
 	mux.HandleFunc("POST /api/lesson/complete", func(w http.ResponseWriter, r *http.Request) {
+		accountID, s, ok := resolveAccount(w, r)
+		if !ok {
+			return
+		}
 		var req store.LessonResult
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
@@ -187,7 +381,7 @@ func buildMux(s *store.Store, h *hub.Hub, gen *generator.Generator, sc *scraper.
 
 		updatedState, unlockedNew := s.CompleteLesson(req)
 
-		h.Broadcast("lesson:completed", map[string]any{
+		h.BroadcastTo(accountID, "lesson:completed", map[string]any{
 			"result":         req,
 			"state":          updatedState,
 			"unlockedNewKey": unlockedNew,
@@ -201,14 +395,22 @@ func buildMux(s *store.Store, h *hub.Hub, gen *generator.Generator, sc *scraper.
 	})
 
 	mux.HandleFunc("POST /api/lesson/reset", func(w http.ResponseWriter, r *http.Request) {
+		accountID, s, ok := resolveAccount(w, r)
+		if !ok {
+			return
+		}
 		updatedState := s.ResetCurrentLesson()
-		h.Broadcast("lesson:reset", updatedState)
+		h.BroadcastTo(accountID, "lesson:reset", updatedState)
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(updatedState)
 	})
 
-	// 4. Bookmark Quests, Checkpoints, Folders, Tags & Rabbit Holes API
+	// 5. Bookmark Quests, Checkpoints, Folders, Tags & Rabbit Holes API
 	mux.HandleFunc("GET /api/bookmarks", func(w http.ResponseWriter, r *http.Request) {
+		_, s, ok := resolveAccount(w, r)
+		if !ok {
+			return
+		}
 		st := s.GetState()
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
@@ -224,6 +426,10 @@ func buildMux(s *store.Store, h *hub.Hub, gen *generator.Generator, sc *scraper.
 	})
 
 	mux.HandleFunc("POST /api/bookmarks", func(w http.ResponseWriter, r *http.Request) {
+		accountID, s, ok := resolveAccount(w, r)
+		if !ok {
+			return
+		}
 		var req struct {
 			URL          string   `json:"url"`
 			HTML         string   `json:"html,omitempty"`
@@ -276,15 +482,19 @@ func buildMux(s *store.Store, h *hub.Hub, gen *generator.Generator, sc *scraper.
 			"fileTree":            s.GetFileTree(),
 			"newlyUnlockedBadges": newBadges,
 		}
-		h.Broadcast("bookmark:created", payload)
+		h.BroadcastTo(accountID, "bookmark:created", payload)
 
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)
 		_ = json.NewEncoder(w).Encode(payload)
 	})
 
-	// 5. Folders & VS Code File Tree Output API
+	// 6. Folders & VS Code File Tree Output API
 	mux.HandleFunc("GET /api/folders", func(w http.ResponseWriter, r *http.Request) {
+		_, s, ok := resolveAccount(w, r)
+		if !ok {
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"folders":  s.ListFolders(),
@@ -293,6 +503,10 @@ func buildMux(s *store.Store, h *hub.Hub, gen *generator.Generator, sc *scraper.
 	})
 
 	mux.HandleFunc("POST /api/folders", func(w http.ResponseWriter, r *http.Request) {
+		accountID, s, ok := resolveAccount(w, r)
+		if !ok {
+			return
+		}
 		var req struct {
 			Name string `json:"name"`
 		}
@@ -310,13 +524,17 @@ func buildMux(s *store.Store, h *hub.Hub, gen *generator.Generator, sc *scraper.
 			"folders":  folders,
 			"fileTree": s.GetFileTree(),
 		}
-		h.Broadcast("folder:updated", payload)
+		h.BroadcastTo(accountID, "folder:updated", payload)
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)
 		_ = json.NewEncoder(w).Encode(payload)
 	})
 
 	mux.HandleFunc("DELETE /api/folders/{name}", func(w http.ResponseWriter, r *http.Request) {
+		accountID, s, ok := resolveAccount(w, r)
+		if !ok {
+			return
+		}
 		name := r.PathValue("name")
 		folders, updatedState, err := s.DeleteFolder(name)
 		if err != nil {
@@ -328,12 +546,16 @@ func buildMux(s *store.Store, h *hub.Hub, gen *generator.Generator, sc *scraper.
 			"state":    updatedState,
 			"fileTree": s.GetFileTree(),
 		}
-		h.Broadcast("folder:updated", payload)
+		h.BroadcastTo(accountID, "folder:updated", payload)
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(payload)
 	})
 
 	mux.HandleFunc("POST /api/bookmarks/{id}/folder", func(w http.ResponseWriter, r *http.Request) {
+		accountID, s, ok := resolveAccount(w, r)
+		if !ok {
+			return
+		}
 		id := r.PathValue("id")
 		var req struct {
 			Folder string `json:"folder"`
@@ -352,12 +574,16 @@ func buildMux(s *store.Store, h *hub.Hub, gen *generator.Generator, sc *scraper.
 			"state":    updatedState,
 			"fileTree": s.GetFileTree(),
 		}
-		h.Broadcast("folder:updated", payload)
+		h.BroadcastTo(accountID, "folder:updated", payload)
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(payload)
 	})
 
 	mux.HandleFunc("POST /api/bookmarks/{id}/tags", func(w http.ResponseWriter, r *http.Request) {
+		accountID, s, ok := resolveAccount(w, r)
+		if !ok {
+			return
+		}
 		id := r.PathValue("id")
 		var req struct {
 			Add           string `json:"add,omitempty"`
@@ -378,12 +604,16 @@ func buildMux(s *store.Store, h *hub.Hub, gen *generator.Generator, sc *scraper.
 			"state":    updatedState,
 			"fileTree": s.GetFileTree(),
 		}
-		h.Broadcast("bookmark:updated", payload)
+		h.BroadcastTo(accountID, "bookmark:updated", payload)
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(payload)
 	})
 
 	mux.HandleFunc("POST /api/bookmarks/{id}/image/inspect", func(w http.ResponseWriter, r *http.Request) {
+		accountID, s, ok := resolveAccount(w, r)
+		if !ok {
+			return
+		}
 		id := r.PathValue("id")
 		var req struct {
 			CheckpointIndex int    `json:"checkpointIndex"`
@@ -406,12 +636,16 @@ func buildMux(s *store.Store, h *hub.Hub, gen *generator.Generator, sc *scraper.
 			"newlyUnlockedBadges": newBadges,
 			"fileTree":            s.GetFileTree(),
 		}
-		h.Broadcast("image:inspected", payload)
+		h.BroadcastTo(accountID, "image:inspected", payload)
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(payload)
 	})
 
 	mux.HandleFunc("GET /api/bookmarks/{id}/output", func(w http.ResponseWriter, r *http.Request) {
+		_, s, ok := resolveAccount(w, r)
+		if !ok {
+			return
+		}
 		id := r.PathValue("id")
 		outPath, content, err := s.ReadOutputFile(id)
 		if err != nil {
@@ -428,6 +662,10 @@ func buildMux(s *store.Store, h *hub.Hub, gen *generator.Generator, sc *scraper.
 	})
 
 	mux.HandleFunc("GET /api/bookmarks/{id}", func(w http.ResponseWriter, r *http.Request) {
+		_, s, ok := resolveAccount(w, r)
+		if !ok {
+			return
+		}
 		id := r.PathValue("id")
 		bm, breadcrumbs, ok := s.GetBookmark(id)
 		if !ok {
@@ -444,18 +682,26 @@ func buildMux(s *store.Store, h *hub.Hub, gen *generator.Generator, sc *scraper.
 	})
 
 	mux.HandleFunc("DELETE /api/bookmarks/{id}", func(w http.ResponseWriter, r *http.Request) {
+		accountID, s, ok := resolveAccount(w, r)
+		if !ok {
+			return
+		}
 		id := r.PathValue("id")
 		if !s.DeleteBookmark(id) {
 			writeJSONError(w, http.StatusNotFound, "bookmark not found")
 			return
 		}
 		st := s.GetState()
-		h.Broadcast("bookmark:deleted", map[string]any{"id": id, "state": st})
+		h.BroadcastTo(accountID, "bookmark:deleted", map[string]any{"id": id, "state": st})
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{"deleted": id, "state": st})
 	})
 
 	mux.HandleFunc("POST /api/bookmarks/{id}/checkpoint/select", func(w http.ResponseWriter, r *http.Request) {
+		_, s, ok := resolveAccount(w, r)
+		if !ok {
+			return
+		}
 		id := r.PathValue("id")
 		var req struct {
 			Index int `json:"index"`
@@ -478,6 +724,10 @@ func buildMux(s *store.Store, h *hub.Hub, gen *generator.Generator, sc *scraper.
 	})
 
 	mux.HandleFunc("POST /api/bookmarks/{id}/rabbithole/discover", func(w http.ResponseWriter, r *http.Request) {
+		accountID, s, ok := resolveAccount(w, r)
+		if !ok {
+			return
+		}
 		id := r.PathValue("id")
 		var req struct {
 			CheckpointIndex int    `json:"checkpointIndex"`
@@ -499,13 +749,17 @@ func buildMux(s *store.Store, h *hub.Hub, gen *generator.Generator, sc *scraper.
 			"rabbitHoleId":    req.RabbitHoleID,
 		}
 		if newlyDiscovered {
-			h.Broadcast("rabbithole:discovered", payload)
+			h.BroadcastTo(accountID, "rabbithole:discovered", payload)
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(payload)
 	})
 
 	mux.HandleFunc("POST /api/bookmarks/{id}/checkpoint/complete", func(w http.ResponseWriter, r *http.Request) {
+		accountID, s, ok := resolveAccount(w, r)
+		if !ok {
+			return
+		}
 		id := r.PathValue("id")
 		var req struct {
 			Index        int     `json:"index"`
@@ -530,7 +784,7 @@ func buildMux(s *store.Store, h *hub.Hub, gen *generator.Generator, sc *scraper.
 			"breadcrumbs": breadcrumbs,
 			"state":       updatedState,
 		}
-		h.Broadcast("checkpoint:completed", payload)
+		h.BroadcastTo(accountID, "checkpoint:completed", payload)
 
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(payload)
@@ -545,7 +799,7 @@ func writeJSONError(w http.ResponseWriter, status int, msg string) {
 	_ = json.NewEncoder(w).Encode(map[string]string{"error": msg})
 }
 
-func printStartupBanner(port int, dataDir string) {
+func printStartupBanner(port int, dataDir string, authEnabled bool, ownerEmail string) {
 	banner := `
 ╔═══════════════════════════════════════════════════════════════╗
 ║   KAIBOARD — Touch Typing + Bookmark Quests & Rabbit Holes   ║
@@ -555,5 +809,10 @@ func printStartupBanner(port int, dataDir string) {
 	fmt.Printf(" ▸ Web UI:      http://localhost:%d\n", port)
 	fmt.Printf(" ▸ SSE Events:  http://localhost:%d/events\n", port)
 	fmt.Printf(" ▸ Data Dir:    %s\n", dataDir)
+	if authEnabled {
+		fmt.Printf(" ▸ Auth Mode:   Google OAuth enabled (owner: %s)\n", ownerEmail)
+	} else {
+		fmt.Printf(" ▸ Auth Mode:   Local workspace (set GOOGLE_CLIENT_ID & GOOGLE_CLIENT_SECRET to enable Google Auth)\n")
+	}
 	fmt.Println("─────────────────────────────────────────────────────────────")
 }

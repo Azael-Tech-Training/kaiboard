@@ -2274,6 +2274,7 @@ body {
   margin: 0;
   padding: 16px;
   overflow: auto;
+  overscroll-behavior: contain;
   font-family: var(--font-mono);
   font-size: 12px;
   line-height: 1.55;
@@ -2281,4 +2282,486 @@ body {
   background-color: var(--primary);
   white-space: pre-wrap;
   user-select: text;
+}
+
+/* ==========================================================================
+   Google Auth Gate, Account Menu & Mobile Bookmark-Only Mode (good-css)
+   ========================================================================== */
+
+html {
+  overscroll-behavior-y: none;
+}
+
+@media (any-pointer: coarse) {
+  html {
+    overscroll-behavior-y: auto;
+  }
+}
+
+/* Account Menu in Header */
+.account-menu {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding-inline: 8px;
+  padding-block: 3px;
+  border-radius: 999px;
+  background-color: var(--primary-d1);
+  border: 1px solid var(--primary-d2);
+  max-inline-size: 280px;
+}
+
+.account-avatar,
+.account-initials {
+  inline-size: 22px;
+  block-size: 22px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.account-avatar {
+  object-fit: cover;
+  display: block;
+}
+
+.account-initials {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--xp-accent);
+  color: oklch(0.98 none 0);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.account-email {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--secondary);
+  overflow: clip;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-inline-size: 0;
+}
+
+.btn-logout {
+  background: transparent;
+  border: 1px solid var(--primary-d2);
+  border-radius: 999px;
+  padding-inline: 8px;
+  padding-block: 2px;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--secondary-f1);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.btn-logout:active {
+  transform: scale(0.97);
+}
+
+.btn-logout:focus-visible,
+.btn-google-signin:focus-visible,
+.mobile-open-link:focus-visible {
+  outline: 2px solid var(--xp-accent);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .btn-logout:hover {
+    background-color: var(--primary-d2);
+    color: var(--secondary);
+  }
+}
+
+/* Auth-Locked Header State */
+body.auth-locked .btn-explorer-toggle,
+body.auth-locked .header-nav-links,
+body.auth-locked .header-center,
+body.auth-locked #soundToggle {
+  display: none;
+}
+
+/* Google Sign-In Gate */
+.auth-gate {
+  flex: 1;
+  display: flex;
+  align-items: safe center;
+  justify-content: safe center;
+  padding-inline: clamp(16px, 4vw, 32px);
+  padding-block: clamp(24px, 6dvh, 48px);
+}
+
+.auth-card {
+  inline-size: min(440px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: clamp(22px, 5vw, 32px);
+  border-radius: 12px;
+  background-color: var(--primary-l1);
+  border: 1px solid var(--primary-d2);
+  box-shadow: 0 14px 36px oklch(0.15 none 0 / 0.12);
+}
+
+.auth-brand {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.auth-brand-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 44px;
+  block-size: 44px;
+  border-radius: 10px;
+  background-color: color-mix(in oklch, var(--xp-accent) 16%, var(--primary-d1));
+  color: var(--xp-accent);
+  font-size: 22px;
+  flex-shrink: 0;
+}
+
+.auth-title {
+  font-size: clamp(18px, 3vw, 22px);
+  font-weight: 700;
+  color: var(--secondary);
+  line-height: 1.25;
+}
+
+.auth-subtitle {
+  margin-block-start: 4px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--secondary-f1);
+}
+
+.auth-mobile-hint {
+  display: none;
+  padding-inline: 12px;
+  padding-block: 10px;
+  border-radius: 8px;
+  background-color: color-mix(in oklch, var(--xp-accent) 12%, var(--primary));
+  border: 1px solid color-mix(in oklch, var(--xp-accent) 32%, transparent);
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--secondary);
+}
+
+.auth-error {
+  padding-inline: 12px;
+  padding-block: 10px;
+  border-radius: 8px;
+  background-color: color-mix(in oklch, var(--error) 14%, var(--primary));
+  border: 1px solid color-mix(in oklch, var(--error) 45%, transparent);
+  color: var(--error);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.btn-google-signin {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  inline-size: 100%;
+  min-block-size: 46px;
+  padding-inline: 16px;
+  padding-block: 10px;
+  border-radius: 8px;
+  border: 1px solid var(--primary-d2);
+  background-color: var(--primary-l2);
+  color: var(--secondary);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.btn-google-signin:active {
+  transform: scale(0.98);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .btn-google-signin,
+  .btn-logout {
+    transition: transform 160ms ease-out, background-color 150ms ease, border-color 150ms ease;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .btn-google-signin:hover {
+    border-color: var(--xp-accent);
+    background-color: var(--primary);
+  }
+}
+
+.google-icon {
+  inline-size: 18px;
+  block-size: 18px;
+  flex-shrink: 0;
+}
+
+.auth-footnote {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--secondary-f2);
+}
+
+/* Mobile Typing-Disabled Notice & External Link Action */
+.mobile-typing-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding-inline: 12px;
+  padding-block: 10px;
+  border-radius: 8px;
+  background-color: color-mix(in oklch, var(--xp-accent) 12%, var(--primary-l1));
+  border: 1px solid color-mix(in oklch, var(--xp-accent) 34%, var(--primary-d2));
+}
+
+.mobile-notice-icon {
+  font-size: 18px;
+  line-height: 1.2;
+  flex-shrink: 0;
+}
+
+.mobile-notice-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--secondary-f1);
+}
+
+.mobile-notice-copy strong {
+  color: var(--secondary);
+  font-size: 13px;
+}
+
+.mobile-open-link {
+  display: none;
+  text-decoration: none;
+}
+
+.explorer-backdrop {
+  position: fixed;
+  inset: 0;
+  background-color: oklch(0.12 none 0 / 0.55);
+  backdrop-filter: blur(2px);
+  z-index: 250;
+}
+
+/* ==========================================================================
+   Mobile Responsive View (<= 768px): Bookmark-Only Mode, Kaiboard Disabled
+   ========================================================================== */
+
+@media (max-width: 768px) {
+  .auth-mobile-hint {
+    display: block;
+  }
+
+  .app-header {
+    block-size: auto;
+    min-block-size: 52px;
+    padding-block-start: max(8px, env(safe-area-inset-top, 0px));
+    padding-block-end: 8px;
+    padding-inline: 12px;
+    gap: 8px;
+    flex-wrap: wrap;
+    position: sticky;
+    inset-block-start: 0;
+  }
+
+  .header-left {
+    gap: 8px;
+    min-inline-size: 0;
+  }
+
+  .brand-subtitle,
+  .explorer-kbd,
+  .header-center,
+  #soundToggle,
+  #tabPractice,
+  #practiceMetricsPanel,
+  #typingSection,
+  #keyboardSection,
+  .practice-toolbar,
+  #questHud,
+  #rabbitHoleDeck,
+  #imageArtifactsDeck,
+  #bookmarkQueueBtn,
+  #btnToggleLibrary,
+  #btnOpenQuestFromOutput,
+  .btn-card-open {
+    display: none !important;
+  }
+
+  .mobile-open-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-block-size: 36px;
+    padding-inline: 10px;
+  }
+
+  .btn-explorer-toggle,
+  .btn-icon {
+    min-inline-size: 40px;
+    min-block-size: 40px;
+  }
+
+  .header-right {
+    margin-inline-start: auto;
+    gap: 6px;
+  }
+
+  .account-menu {
+    max-inline-size: 190px;
+    padding-inline: 6px;
+  }
+
+  .account-email {
+    max-inline-size: 90px;
+  }
+
+  /* Slide-over Explorer Drawer on Mobile */
+  .vscode-explorer {
+    position: fixed;
+    inset-block: 0;
+    inset-inline-start: 0;
+    inline-size: min(300px, 85vw);
+    min-block-size: 100dvh;
+    max-block-size: 100dvh;
+    z-index: 300;
+    box-shadow: 12px 0 36px oklch(0.1 none 0 / 0.35);
+    padding-block-start: env(safe-area-inset-top, 0px);
+    padding-block-end: env(safe-area-inset-bottom, 0px);
+  }
+
+  .explorer-tree {
+    overscroll-behavior: contain;
+  }
+
+  .explorer-footer {
+    display: none;
+  }
+
+  .explorer-icon-btn {
+    min-inline-size: 36px;
+    min-block-size: 36px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  /* Main Bookmark Capture Viewport */
+  .practice-container {
+    padding-inline: 12px;
+    padding-block-start: 12px;
+    padding-block-end: calc(20px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .practice-card {
+    gap: 14px;
+  }
+
+  .bookmark-ingest-bar {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+
+  .bookmark-url-input {
+    font-size: 16px;
+    min-block-size: 44px;
+    padding-inline: 12px;
+    padding-block: 10px;
+  }
+
+  .bookmark-folder-select {
+    font-size: 15px;
+    min-block-size: 44px;
+    padding-inline: 12px;
+  }
+
+  .btn-quest-primary {
+    min-block-size: 44px;
+    font-size: 15px;
+    inline-size: 100%;
+  }
+
+  .example-sources-strip {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    overscroll-behavior-x: contain;
+    padding-block-end: 2px;
+  }
+
+  .example-sources-strip > * {
+    flex: none;
+  }
+
+  .library-header {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .library-controls {
+    inline-size: 100%;
+  }
+
+  .library-filters {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    overscroll-behavior-x: contain;
+    inline-size: 100%;
+    padding-block-end: 2px;
+  }
+
+  .library-filters .filter-chip {
+    flex: none;
+    min-block-size: 36px;
+    padding-inline: 12px;
+  }
+
+  .bookmark-list {
+    grid-template-columns: 1fr;
+  }
+
+  .card-folder-select {
+    min-block-size: 32px;
+    font-size: 12px;
+  }
+
+  .bookmark-card-delete {
+    min-inline-size: 36px;
+    min-block-size: 36px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .modal-backdrop {
+    padding: 10px;
+  }
+
+  .modal-surface {
+    max-block-size: 90dvh;
+    inline-size: 100%;
+  }
+
+  .modal-header {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
 }

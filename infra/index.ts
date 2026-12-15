@@ -13,6 +13,11 @@ const containerDataPath = config.get("containerDataPath") ?? "/data";
 const memoryLimit = config.get("memoryLimit") ?? "128m";
 const deployRevision = config.get("deployRevision") ?? "initial";
 const triggerDeploy = config.getBoolean("triggerDeploy") ?? true;
+const ownerEmail = config.get("ownerEmail") ?? "galfan18kasec@gmail.com";
+const publicBaseUrl = domain.replace(/^http:\/\//, "https://");
+const googleClientId = config.get("googleClientId");
+const googleClientSecret = config.getSecret("googleClientSecret");
+const sessionSecret = config.getSecret("sessionSecret");
 
 // Uses COOLIFY_ENDPOINT, COOLIFY_TOKEN (and optional COOLIFY_CF_ACCESS_CLIENT_ID/SECRET) from env.
 const coolifyProvider = new coolify.Provider("coolify", {});
@@ -111,6 +116,75 @@ const dataDirEnv = new coolify.EnvironmentVariable(
     { provider: coolifyProvider, dependsOn: [app] },
 );
 
+const ownerEmailEnv = new coolify.EnvironmentVariable(
+    "kaiboard-env-owner-email",
+    {
+        applicationUuid: app.uuid,
+        key: "KAIBOARD_OWNER_EMAIL",
+        value: ownerEmail,
+        isLiteral: true,
+    },
+    { provider: coolifyProvider, dependsOn: [app] },
+);
+
+const baseUrlEnv = new coolify.EnvironmentVariable(
+    "kaiboard-env-base-url",
+    {
+        applicationUuid: app.uuid,
+        key: "KAIBOARD_BASE_URL",
+        value: publicBaseUrl,
+        isLiteral: true,
+    },
+    { provider: coolifyProvider, dependsOn: [app] },
+);
+
+const envDeps: pulumi.Resource[] = [dataMount, portEnv, dataDirEnv, ownerEmailEnv, baseUrlEnv];
+
+if (googleClientId) {
+    envDeps.push(
+        new coolify.EnvironmentVariable(
+            "kaiboard-env-google-client-id",
+            {
+                applicationUuid: app.uuid,
+                key: "GOOGLE_CLIENT_ID",
+                value: googleClientId,
+                isLiteral: true,
+            },
+            { provider: coolifyProvider, dependsOn: [app] },
+        ),
+    );
+}
+
+if (googleClientSecret) {
+    envDeps.push(
+        new coolify.EnvironmentVariable(
+            "kaiboard-env-google-client-secret",
+            {
+                applicationUuid: app.uuid,
+                key: "GOOGLE_CLIENT_SECRET",
+                value: googleClientSecret,
+                isLiteral: true,
+            },
+            { provider: coolifyProvider, dependsOn: [app] },
+        ),
+    );
+}
+
+if (sessionSecret) {
+    envDeps.push(
+        new coolify.EnvironmentVariable(
+            "kaiboard-env-session-secret",
+            {
+                applicationUuid: app.uuid,
+                key: "KAIBOARD_SESSION_SECRET",
+                value: sessionSecret,
+                isLiteral: true,
+            },
+            { provider: coolifyProvider, dependsOn: [app] },
+        ),
+    );
+}
+
 const deployment = triggerDeploy
     ? new coolify.Deployment(
           "kaiboard-deploy",
@@ -122,6 +196,7 @@ const deployment = triggerDeploy
                   imageTag,
                   deployRevision,
                   dataMount: dataMount.storageUuid,
+                  ownerEmail,
               },
               timeouts: {
                   create: "10m",
@@ -129,14 +204,15 @@ const deployment = triggerDeploy
           },
           {
               provider: coolifyProvider,
-              dependsOn: [dataMount, portEnv, dataDirEnv],
+              dependsOn: envDeps,
           },
       )
     : undefined;
 
 export const projectUuid = project.uuid;
 export const applicationUuid = app.uuid;
-export const applicationUrl = domain.replace(/^http:\/\//, "https://");
+export const applicationUrl = publicBaseUrl;
+export const googleCallbackUrl = `${publicBaseUrl}/auth/google/callback`;
 export const dataMountUuid = dataMount.storageUuid;
 export const deploymentUuid = deployment?.uuid;
 export const deploymentStatus = deployment?.status;

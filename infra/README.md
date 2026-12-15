@@ -9,8 +9,24 @@ Provisions and manages Kaiboard on `billar-vps-server` via Coolify's API using t
   - Healthcheck: `GET /health` on port `8080` (zero-downtime swaps)
   - Memory cap: `128m`, retains 2 previous images
 - **Host Bind Mount** (`/mnt/data/kaiboard -> /data`) via Coolify's `/api/v1/applications/{uuid}/storages` endpoint (Coolify never deletes host paths outside its resource directory)
-- **Environment Variables** (`PORT=8080`, `KAIBOARD_DATA_DIR=/data`)
+- **Environment Variables** (`PORT=8080`, `KAIBOARD_DATA_DIR=/data`, `KAIBOARD_OWNER_EMAIL`, `KAIBOARD_BASE_URL`, plus optional Google OAuth `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `KAIBOARD_SESSION_SECRET`)
 - **Initial / Triggered Deployment** (`coolify.Deployment`, waits until `finished`)
+
+## Enabling Google OAuth in Production
+
+1. In [Google Cloud Console](https://console.cloud.google.com/apis/credentials):
+   - Configure the **OAuth consent screen** (External, add scopes `openid`, `email`, `profile`).
+   - Create an **OAuth client ID** of type **Web application**.
+   - Add **Authorized redirect URI**: `https://kaiboard.alacranium.com/auth/google/callback` (and `http://localhost:8080/auth/google/callback` if testing locally).
+2. Store the credentials in Pulumi (or directly in Coolify's Environment Variables tab):
+   ```bash
+   cd infra
+   pulumi config set googleClientId "<your-client-id>.apps.googleusercontent.com" --stack prod
+   pulumi config set --secret googleClientSecret "<your-client-secret>" --stack prod
+   # Optional (auto-generated & persisted in /data/.session-secret if omitted):
+   pulumi config set --secret sessionSecret "$(openssl rand -hex 32)" --stack prod
+   ```
+3. Run `pulumi up --stack prod` (via the SSH loopback tunnel below) to push the env vars to Coolify. Existing `/mnt/data/kaiboard/state.json` and `/mnt/data/kaiboard/library/` are automatically linked to `KAIBOARD_OWNER_EMAIL` (`galfan18kasec@gmail.com`) on first Google sign-in, while every other Google account gets its own isolated directory under `/mnt/data/kaiboard/users/<id>/`.
 
 ## First-Time Local Setup
 
