@@ -239,10 +239,10 @@ func TestServer_EmbeddedUIAndHealth(t *testing.T) {
 	defer os.Chdir(wd)
 
 	cases := map[string]string{
-		"/":             "<html",
+		"/":             "/app.js?v=" + version,
 		"/app.js":       "",
 		"/styles.css":   "",
-		"/some/spa/url": "<html",
+		"/some/spa/url": "/styles.css?v=" + version,
 	}
 	for p, want := range cases {
 		w := httptest.NewRecorder()

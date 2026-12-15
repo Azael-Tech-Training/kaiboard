@@ -126,7 +126,14 @@ func buildMux(mgr *store.Manager, authSvc *auth.Service, h *hub.Hub, gen *genera
 		return sess.AccountID, userStore, true
 	}
 
-	// 1. Static Web UI files (embedded), with SPA fallback to index.html
+	// 1. Static Web UI files (embedded), with cache-busted asset URLs and SPA fallback to index.html
+	rawIndex, _ := fs.ReadFile(web.Assets, "index.html")
+	stampedIndex := strings.NewReplacer(
+		`href="/styles.css"`, fmt.Sprintf(`href="/styles.css?v=%s"`, version),
+		`src="/app.js"`, fmt.Sprintf(`src="/app.js?v=%s"`, version),
+	).Replace(string(rawIndex))
+	indexBytes := []byte(stampedIndex)
+
 	assets := http.FileServerFS(web.Assets)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -136,11 +143,21 @@ func buildMux(mgr *store.Manager, authSvc *auth.Service, h *hub.Hub, gen *genera
 		name := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
 		if name != "" && name != "index.html" {
 			if st, err := fs.Stat(web.Assets, name); err == nil && !st.IsDir() {
+				if v := r.URL.Query().Get("v"); v != "" && v == version && version != "dev" {
+					w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+				} else {
+					w.Header().Set("Cache-Control", "no-cache")
+				}
 				assets.ServeHTTP(w, r)
 				return
 			}
 		}
-		http.ServeFileFS(w, r, web.Assets, "index.html")
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
+		if r.Method == http.MethodHead {
+			return
+		}
+		_, _ = w.Write(indexBytes)
 	})
 
 	// Health check endpoint (used by Docker/Coolify healthchecks and the deploy pipeline)
