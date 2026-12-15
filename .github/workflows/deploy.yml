@@ -70,6 +70,7 @@ jobs:
   deploy:
     needs: publish
     runs-on: ubuntu-latest
+    environment: kaiboard-prod
     env:
       COOLIFY_ENDPOINT: ${{ secrets.COOLIFY_ENDPOINT }}
       COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
