@@ -90,6 +90,14 @@ Given the user is in the Bookmarks section.
 When the user scrapes the X article example (`https://x.com/danhollick/status/2126247678971437136`) and the PDF example (`https://www.cs.unc.edu/techreports/86-020.pdf`), re-rolls a useless tag, and clicks the `X` and `PDF` source filter chips.
 Then each bookmark is auto-tagged with its source tag (`x` or `pdf`) plus a playful useless tag, re-rolling updates the useless tag, the X article shows its extracted images and subtitle checkpoints, and source filter chips isolate matching bookmarks cleanly.
 
+## qa-sc-209 — Separated Bookmarks Library, Practice Prefilled with Formatted Blocks & Right-Side Gadgets
+
+Given the user is on a desktop viewport.
+When the user visits the Bookmarks tab.
+Then only bookmark ingestion, library cards, and reading progress KPIs are displayed while the typing canvas, virtual keyboard, and Quest Gadgets rail remain hidden.
+When the user scrapes or opens a bookmark containing nested lists and blockquotes (such as `MDV.app` Checkpoint 2).
+Then the app switches to the Practice tab prefilled with the website's formatted blocks (paragraphs, multi-level indented list items, and blockquotes), renders Rabbit Holes, Visual Artifacts, and Easter Eggs in the right-side Gadgets rail beside the typing canvas, and advances smoothly across formatted blocks when pressing Space.
+
 ## qa-sc-301 — Mobile Responsive View: Typing Disabled & Bookmark Link Recording Enabled
 
 Given the user opens Kaiboard on a mobile viewport (e.g. 390x844).

@@ -16,6 +16,7 @@ const openBookmarksAndScrapeExample = async (page: Page) => {
   await expect(page.getByTestId("bookmarks-panel")).toBeVisible()
   await page.getByTestId("bookmark-url-input").fill(EXAMPLE_URL)
   await page.getByTestId("bookmark-scrape-btn").click()
+  await expect(page.getByTestId("practice-workspace")).toBeVisible()
   await expect(page.getByTestId("quest-hud")).toBeVisible()
 }
 
@@ -108,8 +109,11 @@ test.describe("Bookmark Quests, Checkpoints, Rabbit Holes & Gamelogy", () => {
   })
 
   test("Bookmark library lists all links, tracks progress, queues more, and persists on refresh", { annotation: scenario("qa-sc-205") }, async ({ page }) => {
-    await test.step("add first bookmark and queue a second bookmark without switching", async () => {
+    await test.step("add first bookmark, return to Bookmarks library, and queue a second bookmark without switching", async () => {
       await openBookmarksAndScrapeExample(page)
+      await expect(page.getByTestId("checkpoint-title")).toHaveText("Stop Making TUIs")
+
+      await page.getByTestId("tab-bookmarks").click()
       await expect(page.getByTestId("bookmark-card")).toHaveCount(1)
 
       await page.getByTestId("bookmark-url-input").fill("https://ratatui.rs/")
@@ -118,11 +122,14 @@ test.describe("Bookmark Quests, Checkpoints, Rabbit Holes & Gamelogy", () => {
       await expect(page.getByTestId("bookmark-card")).toHaveCount(2)
       await expect(page.getByTestId("tab-bookmarks-count")).toHaveText("2")
       await expect(page.getByTestId("bookmarks-overview")).toContainText("2 links")
-      // Active quest remains Stop Making TUIs because Ratatui was queued
-      await expect(page.getByTestId("checkpoint-title")).toHaveText("Stop Making TUIs")
+      // Stayed in Bookmarks library because Ratatui was queued
+      await expect(page.getByTestId("bookmarks-panel")).toBeVisible()
     })
 
-    await test.step("complete a checkpoint and verify library progress updates", async () => {
+    await test.step("complete a checkpoint in Practice and verify library progress updates", async () => {
+      await page.getByTestId("tab-practice").click()
+      await expect(page.getByTestId("checkpoint-title")).toHaveText("Stop Making TUIs")
+
       const rawText = await page.getByTestId("text-buffer").innerText()
       const typable = rawText.replace(/␣/g, " ")
       await page.getByTestId("hidden-input").focus()
@@ -131,6 +138,8 @@ test.describe("Bookmark Quests, Checkpoints, Rabbit Holes & Gamelogy", () => {
       }
 
       await expect(page.getByTestId("checkpoint-banner")).toBeVisible()
+
+      await page.getByTestId("tab-bookmarks").click()
       const stopTuisCard = page.locator('[data-testid="bookmark-card"]', { hasText: "Stop Making TUIs" })
       await expect(stopTuisCard.getByTestId("bookmark-card-checkpoints")).toHaveText("1 / 3 checkpoints")
       await expect(stopTuisCard.getByTestId("bookmark-card-percent")).toHaveText("33%")
@@ -154,8 +163,9 @@ test.describe("Bookmark Quests, Checkpoints, Rabbit Holes & Gamelogy", () => {
   })
 
   test("Visual artifacts gameology: inspect & claim post images for XP and badges", { annotation: scenario("qa-sc-206") }, async ({ page }) => {
-    await test.step("scrape Stop Making TUIs and verify Visual Artifact card rendered", async () => {
+    await test.step("scrape Stop Making TUIs and verify Visual Artifact card rendered in right-side gadgets", async () => {
       await openBookmarksAndScrapeExample(page)
+      await expect(page.getByTestId("gadgets-rail")).toBeVisible()
       await expect(page.getByTestId("image-artifacts-deck")).toBeVisible()
       await expect(page.getByTestId("image-artifact-card")).toHaveCount(1)
       await expect(page.getByTestId("image-artifact-status").first()).toContainText("Uninspected Relic")
@@ -175,6 +185,7 @@ test.describe("Bookmark Quests, Checkpoints, Rabbit Holes & Gamelogy", () => {
       await expect(page.getByTestId("hud-xp")).toHaveText("25 XP")
       await expect(page.getByTestId("badges-strip")).toContainText("Visual Archivist")
 
+      await page.getByTestId("tab-bookmarks").click()
       await page.getByTestId("bookmark-view-output-btn").first().click()
       await expect(page.getByTestId("output-viewer-modal")).toBeVisible()
       await expect(page.getByTestId("output-file-content")).toContainText("Native macOS typography looks super crisp")
@@ -225,6 +236,7 @@ test.describe("Bookmark Quests, Checkpoints, Rabbit Holes & Gamelogy", () => {
       await expect(page.getByTestId("checkpoint-title")).toHaveText("What happens if P = NP?")
       await expect(page.getByTestId("image-artifacts-deck")).toBeVisible()
 
+      await page.getByTestId("tab-bookmarks").click()
       const xCard = page.locator('[data-testid="bookmark-card"]', { hasText: "What happens if P = NP?" })
       await expect(xCard.getByTestId("source-tag")).toContainText("x")
       const uselessBefore = await xCard.getByTestId("useless-tag").innerText()
@@ -236,6 +248,7 @@ test.describe("Bookmark Quests, Checkpoints, Rabbit Holes & Gamelogy", () => {
       await page.getByTestId("bookmark-example-pdf-btn").click()
       await expect(page.getByTestId("quest-hud")).toBeVisible()
 
+      await page.getByTestId("tab-bookmarks").click()
       const pdfCard = page.locator('[data-testid="bookmark-card"]', { hasText: "No Silver Bullet" })
       await expect(pdfCard.getByTestId("source-tag")).toContainText("pdf")
 
@@ -248,6 +261,54 @@ test.describe("Bookmark Quests, Checkpoints, Rabbit Holes & Gamelogy", () => {
       await page.getByTestId("filter-pdf").click()
       await expect(page.getByTestId("bookmark-card")).toHaveCount(1)
       await expect(page.getByTestId("bookmark-card").first()).toContainText("No Silver Bullet")
+    })
+  })
+
+  test("Separates Bookmarks library from Practice typing, renders formatted indented blocks & right-side gadgets", { annotation: scenario("qa-sc-209") }, async ({ page }) => {
+    await test.step("Bookmarks tab shows only bookmark library & progress without keyboard or typing buffer", async () => {
+      await page.getByTestId("tab-bookmarks").click()
+      await expect(page.getByTestId("bookmarks-panel")).toBeVisible()
+      await expect(page.getByTestId("typing-section")).toBeHidden()
+      await expect(page.getByTestId("keyboard-section")).toBeHidden()
+      await expect(page.getByTestId("gadgets-rail")).toBeHidden()
+    })
+
+    await test.step("scraping a bookmark switches to Practice prefilled with formatted blocks and right-side gadgets", async () => {
+      await page.getByTestId("bookmark-url-input").fill("https://github.com/tqbf/mdv")
+      await page.getByTestId("bookmark-scrape-btn").click()
+
+      await expect(page.getByTestId("tab-practice")).toHaveClass(/active/)
+      await expect(page.getByTestId("bookmarks-panel")).toBeHidden()
+      await expect(page.getByTestId("practice-source-bar")).toBeVisible()
+      await expect(page.getByTestId("source-bookmark-btn")).toHaveClass(/active/)
+
+      // Jump to Checkpoint 2 ("Why Native Wins") which contains nested lists & blockquote
+      await page.getByTestId("checkpoint-node-1").click()
+      await expect(page.getByTestId("checkpoint-title")).toHaveText("Why Native Wins")
+
+      // Verify formatted document blocks: paragraph, depth-1 & depth-2 list items, blockquote
+      await expect(page.getByTestId("doc-block-paragraph")).toBeVisible()
+      await expect(page.locator('[data-testid="doc-list-item"][data-depth="1"]')).toHaveCount(1)
+      await expect(page.locator('[data-testid="doc-list-item"][data-depth="2"]')).toHaveCount(2)
+      await expect(page.getByTestId("doc-block-quote")).toBeVisible()
+
+      // Verify right-side Gadgets rail is positioned to the right of the typing section on desktop
+      const typingBox = await page.getByTestId("typing-section").boundingBox()
+      const railBox = await page.getByTestId("gadgets-rail").boundingBox()
+      expect(typingBox).not.toBeNull()
+      expect(railBox).not.toBeNull()
+      expect(railBox!.x).toBeGreaterThanOrEqual(typingBox!.x + typingBox!.width - 4)
+      await expect(page.getByTestId("rabbithole-deck")).toBeVisible()
+      await expect(page.getByTestId("easter-eggs-deck")).toBeVisible()
+    })
+
+    await test.step("typing with Space flows smoothly across formatted blocks", async () => {
+      const chars = await page.locator("#textBuffer .char-span").allTextContents()
+      await page.getByTestId("hidden-input").focus()
+      for (const ch of chars) {
+        await page.keyboard.press(ch === "␣" ? "Space" : ch)
+      }
+      await expect(page.getByTestId("checkpoint-banner")).toBeVisible()
     })
   })
 })

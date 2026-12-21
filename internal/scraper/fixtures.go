@@ -89,7 +89,16 @@ const mdvFixtureHTML = `<!doctype html>
     <h1>MDV.app</h1>
     <p>MDV is a lightweight native Markdown viewer built for speed and clean typography.</p>
     <h2>Why Native Wins</h2>
-    <p>Scrolling, text selection, and crisp fonts work out of the box. Compare with <a href="https://ratatui.rs/">Ratatui</a>.</p>
+    <p>Every pixel respects system fonts and smooth scrolling physics.</p>
+    <ul>
+      <li>Scrolling, text selection, and crisp fonts work out of the box.
+        <ul>
+          <li>Sub-millisecond layout updates without terminal grid flicker.</li>
+          <li>Compare with <a href="https://ratatui.rs/">Ratatui</a> when evaluating native ergonomics.</li>
+        </ul>
+      </li>
+    </ul>
+    <blockquote><p>Native UI is a solved problem. Stop drawing boxes with punctuation characters.</p></blockquote>
   </article>
 </body>
 </html>`

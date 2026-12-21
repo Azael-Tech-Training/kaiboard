@@ -261,10 +261,27 @@ func ParseFxTwitterJSON(rawURL string, data []byte) (*ScrapedArticle, error) {
 						}
 					}
 				}
+				bType := "paragraph"
+				depth := 0
+				order := 0
+				switch blk.Type {
+				case "unordered-list-item":
+					bType = "list-item"
+					depth = 1
+				case "ordered-list-item":
+					bType = "ordered-item"
+					depth = 1
+					order = 1
+				case "blockquote":
+					bType = "blockquote"
+				}
 				blocks = append(blocks, rawBlock{
-					kind:  "paragraph",
-					text:  cleanText,
-					links: links,
+					kind:      "paragraph",
+					blockType: bType,
+					depth:     depth,
+					order:     order,
+					text:      cleanText,
+					links:     links,
 				})
 			}
 		}

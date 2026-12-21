@@ -194,9 +194,9 @@ test.describe("Google Auth Gate, Legacy Owner Data Linking & Multi-Account Isola
           // Starts empty — does NOT see owner's legacy bookmark
           await expect(friendPage.getByTestId("bookmark-card")).toHaveCount(0)
 
-          // Friend saves their own PDF bookmark
+          // Friend saves their own PDF bookmark into library
           await friendPage.getByTestId("bookmark-url-input").fill(EXAMPLE_PDF_URL)
-          await friendPage.getByTestId("bookmark-scrape-btn").click()
+          await friendPage.getByTestId("bookmark-queue-btn").click()
           await expect(friendPage.getByTestId("bookmark-card")).toHaveCount(1)
           await expect(friendPage.getByTestId("bookmark-card").first()).toContainText("No Silver Bullet")
 

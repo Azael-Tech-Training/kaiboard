@@ -48,6 +48,18 @@ type RabbitHole struct {
 	Visited     bool   `json:"visited"`
 }
 
+// ContentBlock represents a formatted typable block inside a Checkpoint
+// (paragraph, indented list-item, ordered-item, blockquote, or subheading)
+// whose Start..End offsets map directly into Checkpoint.Text.
+type ContentBlock struct {
+	Type  string `json:"type"`            // "paragraph" | "list-item" | "ordered-item" | "blockquote" | "subheading"
+	Depth int    `json:"depth,omitempty"` // list nesting depth (1, 2, 3...)
+	Order int    `json:"order,omitempty"` // 1-based index for ordered-item
+	Text  string `json:"text"`            // exact typable ASCII text for this block
+	Start int    `json:"start"`           // inclusive byte/char offset in Checkpoint.Text
+	End   int    `json:"end"`             // exclusive byte/char offset in Checkpoint.Text
+}
+
 // Checkpoint represents a subtitle/section-based playable typing stage.
 type Checkpoint struct {
 	ID          string          `json:"id"`
@@ -55,6 +67,7 @@ type Checkpoint struct {
 	Title       string          `json:"title"`
 	Section     string          `json:"section"`
 	Text        string          `json:"text"`
+	Blocks      []ContentBlock  `json:"blocks,omitempty"`
 	WordCount   int             `json:"wordCount"`
 	XPReward    int             `json:"xpReward"`
 	Completed   bool            `json:"completed"`
@@ -196,9 +209,12 @@ type rawImage struct {
 	caption string
 }
 
-// rawBlock represents a parsed block (heading, divider, image, or paragraph).
+// rawBlock represents a parsed block (heading, divider, image, or formatted text block).
 type rawBlock struct {
 	kind       string // "heading", "divider", "image", "paragraph"
+	blockType  string // "paragraph", "list-item", "ordered-item", "blockquote", "subheading"
+	depth      int    // list nesting depth (1..n)
+	order      int    // 1-based item index for ordered-item
 	text       string
 	boldLeadIn string
 	links      []rawLink
@@ -442,8 +458,14 @@ func isSidenoteNode(n *html.Node) bool {
 func extractBlocks(root *html.Node, baseURL *url.URL) []rawBlock {
 	var blocks []rawBlock
 
-	var walk func(n *html.Node)
-	walk = func(n *html.Node) {
+	type walkCtx struct {
+		listDepth int
+		ordered   bool
+		inQuote   bool
+	}
+
+	var walk func(n *html.Node, ctx walkCtx)
+	walk = func(n *html.Node, ctx walkCtx) {
 		if n == nil || isIgnoredContainer(n) {
 			return
 		}
@@ -452,7 +474,7 @@ func extractBlocks(root *html.Node, baseURL *url.URL) []rawBlock {
 			case "h2", "h3", "h4", "h5":
 				txt := NormalizeTypable(nodePlainText(n))
 				if txt != "" {
-					blocks = append(blocks, rawBlock{kind: "heading", text: txt})
+					blocks = append(blocks, rawBlock{kind: "heading", blockType: "subheading", text: txt})
 				}
 				return
 			case "hr":
@@ -480,7 +502,62 @@ func extractBlocks(root *html.Node, baseURL *url.URL) []rawBlock {
 					blocks = append(blocks, rawBlock{kind: "image", images: []rawImage{img}})
 				}
 				return
-			case "p", "blockquote", "li":
+			case "ul", "ol":
+				nextCtx := ctx
+				nextCtx.listDepth++
+				nextCtx.ordered = (n.Data == "ol")
+				itemOrder := 0
+				for c := n.FirstChild; c != nil; c = c.NextSibling {
+					if c.Type == html.ElementNode && c.Data == "li" {
+						itemOrder++
+						extractListItem(c, baseURL, nextCtx, itemOrder, &blocks, walk)
+					} else {
+						walk(c, nextCtx)
+					}
+				}
+				return
+			case "blockquote":
+				// If blockquote contains child block elements (p, ul, ol, li), walk them with inQuote=true.
+				hasBlockChildren := false
+				for c := n.FirstChild; c != nil; c = c.NextSibling {
+					if c.Type == html.ElementNode && (c.Data == "p" || c.Data == "ul" || c.Data == "ol" || c.Data == "blockquote") {
+						hasBlockChildren = true
+						break
+					}
+				}
+				if hasBlockChildren {
+					qCtx := ctx
+					qCtx.inQuote = true
+					for c := n.FirstChild; c != nil; c = c.NextSibling {
+						walk(c, qCtx)
+					}
+					return
+				}
+				imgs := extractImagesFromNode(n, baseURL)
+				txt, links, extraLinks, boldLead := extractParagraphContent(n, baseURL)
+				if txt != "" {
+					blocks = append(blocks, rawBlock{
+						kind:       "paragraph",
+						blockType:  "blockquote",
+						text:       txt,
+						boldLeadIn: boldLead,
+						links:      links,
+						extraLinks: extraLinks,
+						images:     imgs,
+					})
+				} else if len(imgs) > 0 {
+					blocks = append(blocks, rawBlock{kind: "image", images: imgs})
+				}
+				return
+			case "li":
+				// Fallback for stray <li> outside ul/ol
+				liCtx := ctx
+				if liCtx.listDepth == 0 {
+					liCtx.listDepth = 1
+				}
+				extractListItem(n, baseURL, liCtx, 1, &blocks, walk)
+				return
+			case "p":
 				// Check for ornamental divider paragraphs (e.g. <p>❦</p>, <p>***</p>, <p>---</p>)
 				rawText := strings.TrimSpace(nodePlainText(n))
 				if isOrnamentalDivider(rawText) {
@@ -497,15 +574,20 @@ func extractBlocks(root *html.Node, baseURL *url.URL) []rawBlock {
 					return
 				}
 				// If a short standalone bold paragraph (like a pseudo-subheading)
-				if boldLead != "" && boldLead == txt && len(txt) <= 80 && !strings.HasSuffix(txt, ".") {
-					blocks = append(blocks, rawBlock{kind: "heading", text: strings.TrimRight(txt, ":")})
+				if !ctx.inQuote && boldLead != "" && boldLead == txt && len(txt) <= 80 && !strings.HasSuffix(txt, ".") {
+					blocks = append(blocks, rawBlock{kind: "heading", blockType: "subheading", text: strings.TrimRight(txt, ":")})
 					if len(imgs) > 0 {
 						blocks = append(blocks, rawBlock{kind: "image", images: imgs})
 					}
 					return
 				}
+				bType := "paragraph"
+				if ctx.inQuote {
+					bType = "blockquote"
+				}
 				blocks = append(blocks, rawBlock{
 					kind:       "paragraph",
+					blockType:  bType,
 					text:       txt,
 					boldLeadIn: boldLead,
 					links:      links,
@@ -517,12 +599,76 @@ func extractBlocks(root *html.Node, baseURL *url.URL) []rawBlock {
 		}
 
 		for c := n.FirstChild; c != nil; c = c.NextSibling {
-			walk(c)
+			walk(c, ctx)
 		}
 	}
 
-	walk(root)
+	walk(root, walkCtx{})
 	return blocks
+}
+
+// extractListItem extracts an <li>'s own inline text (excluding nested ul/ol sublists)
+// and then walks any nested ul/ol sublists at depth+1 so indented list hierarchy is preserved.
+func extractListItem[C interface{ ~struct{ listDepth int; ordered bool; inQuote bool } }](
+	li *html.Node,
+	baseURL *url.URL,
+	ctx C,
+	order int,
+	blocks *[]rawBlock,
+	walk func(*html.Node, C),
+) {
+	depth := struct {
+		listDepth int
+		ordered   bool
+		inQuote   bool
+	}(ctx).listDepth
+	ordered := struct {
+		listDepth int
+		ordered   bool
+		inQuote   bool
+	}(ctx).ordered
+	if depth < 1 {
+		depth = 1
+	}
+
+	bType := "list-item"
+	itemOrder := 0
+	if ordered {
+		bType = "ordered-item"
+		itemOrder = order
+	}
+
+	txt, links, extraLinks, boldLead := extractParagraphContent(li, baseURL)
+	var directImgs []rawImage
+	for c := li.FirstChild; c != nil; c = c.NextSibling {
+		if c.Type == html.ElementNode && (c.Data == "ul" || c.Data == "ol") {
+			continue
+		}
+		directImgs = append(directImgs, extractImagesFromNode(c, baseURL)...)
+	}
+
+	if txt != "" {
+		*blocks = append(*blocks, rawBlock{
+			kind:       "paragraph",
+			blockType:  bType,
+			depth:      depth,
+			order:      itemOrder,
+			text:       txt,
+			boldLeadIn: boldLead,
+			links:      links,
+			extraLinks: extraLinks,
+			images:     directImgs,
+		})
+	} else if len(directImgs) > 0 {
+		*blocks = append(*blocks, rawBlock{kind: "image", images: directImgs})
+	}
+
+	// Walk any nested sublists inside this <li>
+	for c := li.FirstChild; c != nil; c = c.NextSibling {
+		if c.Type == html.ElementNode && (c.Data == "ul" || c.Data == "ol") {
+			walk(c, ctx)
+		}
+	}
 }
 
 func extractImagesFromNode(root *html.Node, baseURL *url.URL) []rawImage {
@@ -619,7 +765,7 @@ func extractParagraphContent(p *html.Node, baseURL *url.URL) (string, []rawLink,
 			return
 		}
 		if n.Type == html.ElementNode {
-			if n.Data == "script" || n.Data == "style" || n.Data == "img" || n.Data == "svg" {
+			if n.Data == "script" || n.Data == "style" || n.Data == "img" || n.Data == "svg" || n.Data == "ul" || n.Data == "ol" {
 				return
 			}
 			if isSidenoteNode(n) {
@@ -827,11 +973,13 @@ func buildCheckpoints(sections []rawSection, maxChars int) []Checkpoint {
 	for _, sec := range sections {
 		var subChunks []struct {
 			text   string
+			blocks []ContentBlock
 			links  []RabbitHole
 			images []ImageArtifact
 		}
 
 		var curText strings.Builder
+		var curBlocks []ContentBlock
 		var curLinks []RabbitHole
 		var curImages []ImageArtifact
 		seenURLs := make(map[string]bool)
@@ -859,6 +1007,19 @@ func buildCheckpoints(sections []rawSection, maxChars int) []Checkpoint {
 				offset++
 			}
 			curText.WriteString(b.text)
+
+			bType := b.blockType
+			if bType == "" {
+				bType = "paragraph"
+			}
+			curBlocks = append(curBlocks, ContentBlock{
+				Type:  bType,
+				Depth: b.depth,
+				Order: b.order,
+				Text:  b.text,
+				Start: offset,
+				End:   offset + len(b.text),
+			})
 
 			for _, l := range b.links {
 				if seenURLs[l.url] {
@@ -897,14 +1058,17 @@ func buildCheckpoints(sections []rawSection, maxChars int) []Checkpoint {
 			}
 			subChunks = append(subChunks, struct {
 				text   string
+				blocks []ContentBlock
 				links  []RabbitHole
 				images []ImageArtifact
 			}{
 				text:   curText.String(),
+				blocks: curBlocks,
 				links:  curLinks,
 				images: curImages,
 			})
 			curText.Reset()
+			curBlocks = nil
 			curLinks = nil
 			curImages = nil
 			seenURLs = make(map[string]bool)
@@ -952,12 +1116,17 @@ func buildCheckpoints(sections []rawSection, maxChars int) []Checkpoint {
 			if imgs == nil {
 				imgs = make([]ImageArtifact, 0)
 			}
+			blks := chunk.blocks
+			if blks == nil {
+				blks = make([]ContentBlock, 0)
+			}
 			checkpoints = append(checkpoints, Checkpoint{
 				ID:          fmt.Sprintf("cp-%d", idx+1),
 				Index:       idx,
 				Title:       cpTitle,
 				Section:     sec.title,
 				Text:        chunk.text,
+				Blocks:      blks,
 				WordCount:   wc,
 				XPReward:    xp,
 				RabbitHoles: rholes,

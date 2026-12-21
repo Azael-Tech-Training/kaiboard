@@ -179,6 +179,7 @@ class KeybrApp {
   constructor() {
     this.sound = new SoundFX();
     this.mode = "practice"; // "practice" | "bookmarks"
+    this.practiceSource = "keybr"; // "keybr" | "bookmark"
 
     // Auth & Mobile Viewport state
     this.authEnabled = false;
@@ -192,6 +193,8 @@ class KeybrApp {
     this.targetKey = "E";
     this.unlockedKeys = [];
     this.allKeys = [];
+    this.currentStreak = 0;
+    this.latestGamelogy = null;
 
     // Bookmark Quest, Folders & Explorer state
     this.bookmarks = [];
@@ -239,13 +242,30 @@ class KeybrApp {
     this.tabPractice = document.getElementById("tabPractice");
     this.tabBookmarks = document.getElementById("tabBookmarks");
     this.tabBookmarksCount = document.getElementById("tabBookmarksCount");
+    this.bookmarksView = document.getElementById("bookmarksView");
+    this.bookmarksKpiStrip = document.getElementById("bookmarksKpiStrip");
+    this.practiceWorkspace = document.getElementById("practiceWorkspace");
+    this.practiceSourceBar = document.getElementById("practiceSourceBar");
+    this.btnSourceKeybr = document.getElementById("btnSourceKeybr");
+    this.btnSourceBookmark = document.getElementById("btnSourceBookmark");
+    this.sourceBookmarkLabel = document.getElementById("sourceBookmarkLabel");
+    this.practiceSourceHost = document.getElementById("practiceSourceHost");
+    this.btnSwitchBookmark = document.getElementById("btnSwitchBookmark");
+    this.docBufferHeader = document.getElementById("docBufferHeader");
+    this.docFormatPill = document.getElementById("docFormatPill");
     this.practiceOnlyRowKeys = document.getElementById("practiceOnlyRowKeys");
     this.practiceOnlyRowCurrent = document.getElementById("practiceOnlyRowCurrent");
     this.bookmarksPanel = document.getElementById("bookmarksPanel");
+    this.gadgetsRail = document.getElementById("gadgetsRail");
+    this.gadgetsRailCount = document.getElementById("gadgetsRailCount");
     this.imageArtifactsDeck = document.getElementById("imageArtifactsDeck");
     this.imageArtifactsSummary = document.getElementById("imageArtifactsSummary");
     this.imageArtifactsGrid = document.getElementById("imageArtifactsGrid");
     this.rabbitHoleDeck = document.getElementById("rabbitHoleDeck");
+    this.easterEggsDeck = document.getElementById("easterEggsDeck");
+    this.easterEggsCount = document.getElementById("easterEggsCount");
+    this.easterEggsList = document.getElementById("easterEggsList");
+    this.uselessTagGadget = document.getElementById("uselessTagGadget");
 
     // DOM Elements — Lightbox & Output File Viewer Modals
     this.imageLightboxModal = document.getElementById("imageLightboxModal");
@@ -356,12 +376,20 @@ class KeybrApp {
     }
 
     const savedMode = this.readPref("kaiboard.mode");
+    const savedSource = this.readPref("kaiboard.practiceSource");
     if (savedMode === "bookmarks") {
       await this.switchMode("bookmarks");
+    } else if (savedSource === "bookmark" && this.bookmarks.length > 0) {
+      this.practiceSource = "bookmark";
+      await this.switchMode("practice", { persist: false });
     } else {
-      await this.loadNewLesson();
-      this.focusInput();
+      this.practiceSource = "keybr";
+      await this.switchMode("practice", { persist: false });
     }
+  }
+
+  isBookmarkPractice() {
+    return this.mode === "practice" && this.practiceSource === "bookmark" && Boolean(this.activeBookmark);
   }
 
   async checkAuth() {
@@ -486,7 +514,7 @@ class KeybrApp {
       this.mobileTypingNotice.classList.toggle("hidden", !this.isMobile);
     }
     if (this.bookmarkScrapeBtn) {
-      this.bookmarkScrapeBtn.textContent = this.isMobile ? "Save Bookmark" : "Add & Start";
+      this.bookmarkScrapeBtn.textContent = this.isMobile ? "Save Bookmark" : "Add & Practice";
     }
 
     if (this.isMobile) {
@@ -727,14 +755,24 @@ class KeybrApp {
       const targetID = this.activeOutputBookmarkId;
       this.closeOutputViewer();
       if (targetID) {
-        if (this.mode !== "bookmarks") await this.switchMode("bookmarks");
-        await this.openBookmark(targetID);
+        await this.openBookmark(targetID, { switchToPractice: true, shouldFocus: true });
       }
     });
 
     // Mode switching
     this.tabPractice.addEventListener("click", () => this.switchMode("practice"));
     this.tabBookmarks.addEventListener("click", () => this.switchMode("bookmarks"));
+
+    // Practice Source Switcher (Keybr Letter Drills vs Prefilled Website Bookmark)
+    if (this.btnSourceKeybr) {
+      this.btnSourceKeybr.addEventListener("click", () => this.setPracticeSource("keybr"));
+    }
+    if (this.btnSourceBookmark) {
+      this.btnSourceBookmark.addEventListener("click", () => this.setPracticeSource("bookmark"));
+    }
+    if (this.btnSwitchBookmark) {
+      this.btnSwitchBookmark.addEventListener("click", () => this.switchMode("bookmarks"));
+    }
 
     // Bookmark ingestion (Add & Start vs Add to Queue)
     this.bookmarkForm.addEventListener("submit", async (e) => {
@@ -854,7 +892,7 @@ class KeybrApp {
     // Toolbar buttons
     document.getElementById("btnReset").addEventListener("click", () => this.resetCurrentTyping());
     document.getElementById("btnSkip").addEventListener("click", () => {
-      if (this.mode === "bookmarks" && this.activeBookmark) {
+      if (this.isBookmarkPractice()) {
         const next = (this.activeBookmark.activeCheckpoint + 1) % this.activeBookmark.checkpoints.length;
         this.selectCheckpoint(next);
       } else {
@@ -914,6 +952,100 @@ class KeybrApp {
     });
   }
 
+  syncWorkspaceVisibility() {
+    const inBookmarks = this.mode === "bookmarks" || this.isMobile;
+    const inBookmarkPractice = !inBookmarks && this.practiceSource === "bookmark" && Boolean(this.activeBookmark);
+
+    this.tabPractice.classList.toggle("active", !inBookmarks);
+    this.tabBookmarks.classList.toggle("active", inBookmarks);
+
+    if (this.bookmarksView) {
+      this.bookmarksView.classList.toggle("hidden", !inBookmarks);
+    }
+    if (this.practiceWorkspace) {
+      this.practiceWorkspace.classList.toggle("hidden", inBookmarks);
+      this.practiceWorkspace.classList.toggle("with-gadgets", inBookmarkPractice);
+    }
+
+    // Practice Source Switcher appears when user has saved bookmarks
+    if (this.practiceSourceBar) {
+      const hasBookmarks = (this.bookmarks && this.bookmarks.length > 0) || Boolean(this.activeBookmark);
+      this.practiceSourceBar.classList.toggle("hidden", inBookmarks || !hasBookmarks);
+      if (this.btnSourceKeybr) {
+        this.btnSourceKeybr.classList.toggle("active", !inBookmarkPractice);
+        this.btnSourceKeybr.setAttribute("aria-selected", String(!inBookmarkPractice));
+      }
+      if (this.btnSourceBookmark) {
+        this.btnSourceBookmark.classList.toggle("active", inBookmarkPractice);
+        this.btnSourceBookmark.setAttribute("aria-selected", String(inBookmarkPractice));
+      }
+      if (this.sourceBookmarkLabel) {
+        const bmTitle = this.activeBookmark
+          ? this.activeBookmark.title
+          : (this.bookmarks && this.bookmarks[0] ? this.bookmarks[0].title : "Bookmark Content");
+        this.sourceBookmarkLabel.textContent = `Website: ${bmTitle}`;
+      }
+      if (this.practiceSourceHost) {
+        const host = this.activeBookmark && this.activeBookmark.host ? this.activeBookmark.host : "";
+        this.practiceSourceHost.textContent = host;
+        this.practiceSourceHost.title = this.activeBookmark ? this.activeBookmark.url : "";
+        this.practiceSourceHost.classList.toggle("hidden", !inBookmarkPractice || !host);
+      }
+    }
+
+    // Keybr-only progression rows vs Bookmark Quest HUD + Right-Side Gadgets Rail
+    this.practiceOnlyRowKeys.classList.toggle("hidden", inBookmarkPractice);
+    this.practiceOnlyRowCurrent.classList.toggle("hidden", inBookmarkPractice);
+    this.questHud.classList.toggle("hidden", !inBookmarkPractice);
+    if (this.gadgetsRail) {
+      this.gadgetsRail.classList.toggle("hidden", !inBookmarkPractice);
+    }
+    this.typingSection.classList.toggle("formatted-doc-section", inBookmarkPractice);
+    if (this.docBufferHeader) {
+      this.docBufferHeader.classList.toggle("hidden", !inBookmarkPractice);
+    }
+    this.textBuffer.classList.toggle("doc-formatted", inBookmarkPractice);
+  }
+
+  async setPracticeSource(source, opts = { persist: true }) {
+    if (this.isMobile) return;
+    if (source === "bookmark") {
+      if (!this.activeBookmark) {
+        await this.refreshBookmarks({ loadActive: true });
+      }
+      if (!this.activeBookmark) {
+        await this.switchMode("bookmarks");
+        return;
+      }
+      this.practiceSource = "bookmark";
+      if (opts.persist !== false) {
+        this.writePref("kaiboard.practiceSource", "bookmark");
+      }
+      this.mode = "practice";
+      if (opts.persist !== false) {
+        this.writePref("kaiboard.mode", "practice");
+      }
+      this.syncWorkspaceVisibility();
+      this.renderQuestHud();
+      this.loadActiveCheckpointIntoBuffer();
+      this.focusInput();
+      return;
+    }
+
+    this.practiceSource = "keybr";
+    if (opts.persist !== false) {
+      this.writePref("kaiboard.practiceSource", "keybr");
+    }
+    this.mode = "practice";
+    if (opts.persist !== false) {
+      this.writePref("kaiboard.mode", "practice");
+    }
+    this.checkpointBanner.classList.add("hidden");
+    this.syncWorkspaceVisibility();
+    await this.loadNewLesson();
+    this.focusInput();
+  }
+
   async switchMode(mode, opts = { persist: true }) {
     if (this.isMobile && mode !== "bookmarks") {
       mode = "bookmarks";
@@ -922,42 +1054,38 @@ class KeybrApp {
     if (opts.persist !== false && !this.isMobile) {
       this.writePref("kaiboard.mode", mode);
     }
-    this.tabPractice.classList.toggle("active", mode === "practice");
-    this.tabBookmarks.classList.toggle("active", mode === "bookmarks");
 
-    this.practiceOnlyRowKeys.classList.toggle("hidden", mode !== "practice");
-    this.practiceOnlyRowCurrent.classList.toggle("hidden", mode !== "practice");
-    this.bookmarksPanel.classList.toggle("hidden", mode !== "bookmarks");
-    this.rabbitHoleDeck.classList.toggle("hidden", mode !== "bookmarks");
-    if (mode !== "bookmarks") {
-      this.imageArtifactsDeck.classList.add("hidden");
+    if (mode === "bookmarks") {
+      this.hiddenInput.blur();
+      this.focusOverlay.classList.add("hidden");
+      this.syncWorkspaceVisibility();
+      await this.refreshBookmarks({ loadActive: false });
+      return;
     }
 
-    if (mode === "practice") {
-      this.checkpointBanner.classList.add("hidden");
-      await this.loadNewLesson();
-      this.focusInput();
-    } else {
-      await this.refreshBookmarks();
-      if (this.isMobile) {
-        this.lessonText = "";
-        this.focusOverlay.classList.add("hidden");
-        return;
+    // Practice mode: either prefilled website bookmark OR Keybr letter drills
+    if (this.practiceSource === "bookmark") {
+      if (!this.activeBookmark) {
+        await this.refreshBookmarks({ loadActive: true });
       }
       if (this.activeBookmark) {
+        this.syncWorkspaceVisibility();
+        this.renderQuestHud();
         this.loadActiveCheckpointIntoBuffer();
         this.focusInput();
-      } else {
-        this.lessonText = "";
-        this.textBuffer.innerHTML = `<span class="rabbithole-empty">Paste a Web, X, or PDF URL above or pick an example source to begin your Bookmark Quest.</span>`;
-        this.focusOverlay.classList.add("hidden");
-        this.imageArtifactsDeck.classList.add("hidden");
+        return;
       }
+      this.practiceSource = "keybr";
     }
+
+    this.checkpointBanner.classList.add("hidden");
+    this.syncWorkspaceVisibility();
+    await this.loadNewLesson();
+    this.focusInput();
   }
 
   focusInput() {
-    if (this.isMobile || !this.authenticated) return;
+    if (this.isMobile || !this.authenticated || this.mode !== "practice") return;
     this.sound.init();
     this.hiddenInput.focus({ preventScroll: true });
     this.focusOverlay.classList.add("hidden");
@@ -1252,6 +1380,7 @@ class KeybrApp {
       }
       if (data.bookmark && this.activeBookmark && this.activeBookmark.id === data.bookmark.id) {
         this.activeBookmark = data.bookmark;
+        if (this.isBookmarkPractice()) this.renderEasterEggsGadget();
       }
       if (data.fileTree) {
         this.fileTree = data.fileTree;
@@ -1278,6 +1407,7 @@ class KeybrApp {
       }
       if (data.bookmark && this.activeBookmark && this.activeBookmark.id === data.bookmark.id) {
         this.activeBookmark = data.bookmark;
+        if (this.isBookmarkPractice()) this.renderEasterEggsGadget();
       }
       if (data.fileTree) {
         this.fileTree = data.fileTree;
@@ -1315,7 +1445,7 @@ class KeybrApp {
 
   renderImageArtifactsDeck(cp) {
     const imgs = (cp && cp.images) ? cp.images : [];
-    if (this.mode !== "bookmarks" || imgs.length === 0) {
+    if (!this.isBookmarkPractice() || imgs.length === 0) {
       this.imageArtifactsDeck.classList.add("hidden");
       this.imageArtifactsGrid.innerHTML = "";
       return;
@@ -1323,7 +1453,7 @@ class KeybrApp {
 
     this.imageArtifactsDeck.classList.remove("hidden");
     const inspectedCount = imgs.filter((im) => im.inspected).length;
-    this.imageArtifactsSummary.textContent = `${inspectedCount}/${imgs.length} visual artifacts collected in "${cp.title}" (+25 XP each)`;
+    this.imageArtifactsSummary.textContent = `${inspectedCount} / ${imgs.length}`;
 
     this.imageArtifactsGrid.innerHTML = "";
     imgs.forEach((im) => {
@@ -1415,7 +1545,7 @@ class KeybrApp {
 
   // ==================== BOOKMARKS, CHECKPOINTS & RABBIT HOLES ====================
 
-  async refreshBookmarks() {
+  async refreshBookmarks(opts = { loadActive: false }) {
     try {
       const res = await fetch("/api/bookmarks");
       if (res.status === 401 && this.authEnabled) {
@@ -1435,8 +1565,9 @@ class KeybrApp {
       }
       if (data.gamelogy) this.renderGamelogyHud(data.gamelogy);
 
+      this.renderBookmarkList();
+
       if (this.isMobile) {
-        this.renderBookmarkList();
         return;
       }
 
@@ -1444,15 +1575,19 @@ class KeybrApp {
         ? this.activeBookmark.id
         : data.activeBookmarkId || (this.bookmarks[0] ? this.bookmarks[0].id : "");
 
-      if (targetId) {
-        await this.openBookmark(targetId, false);
-      } else {
+      if (opts.loadActive && targetId) {
+        await this.openBookmark(targetId, { switchToPractice: false, shouldFocus: false });
+      } else if (!targetId) {
         this.activeBookmark = null;
         this.breadcrumbs = [];
-        this.renderBookmarkList();
-        this.questHud.classList.add("hidden");
-        this.imageArtifactsDeck.classList.add("hidden");
-        this.rabbitHoleGrid.innerHTML = `<span class="rabbithole-empty">No active quest yet. Scrape a Web, X, or PDF URL to uncover inline rabbit holes.</span>`;
+        this.syncWorkspaceVisibility();
+      } else {
+        // Keep activeBookmark reference synced in background
+        const matched = this.bookmarks.find((b) => b.id === targetId);
+        if (matched && (!this.activeBookmark || this.activeBookmark.id === targetId)) {
+          this.activeBookmark = matched;
+        }
+        this.syncWorkspaceVisibility();
       }
     } catch (err) {
       console.error("Failed to fetch bookmarks:", err);
@@ -1517,12 +1652,16 @@ class KeybrApp {
         return;
       }
 
-      if (queueOnly && this.activeBookmark) {
+      if (queueOnly) {
+        if (!this.activeBookmark) {
+          this.activeBookmark = scrapedBM;
+        }
         this.setBookmarkStatus(
           `Added to "${scrapedBM.folder}": "${scrapedBM.title}" [${scrapedBM.sourceType}] — ${scrapedBM.checkpoints.length} checkpoints, ${scrapedBM.totalImages || 0} images`,
           false
         );
         this.renderBookmarkList();
+        this.syncWorkspaceVisibility();
         return;
       }
 
@@ -1535,7 +1674,13 @@ class KeybrApp {
         false
       );
 
+      // Prefill Practice workspace with the scraped website content and switch to Practice tab
+      this.mode = "practice";
+      this.practiceSource = "bookmark";
+      this.writePref("kaiboard.mode", "practice");
+      this.writePref("kaiboard.practiceSource", "bookmark");
       this.renderBookmarkList();
+      this.syncWorkspaceVisibility();
       this.renderQuestHud();
       this.loadActiveCheckpointIntoBuffer();
       this.focusInput();
@@ -1547,7 +1692,9 @@ class KeybrApp {
     }
   }
 
-  async openBookmark(id, shouldFocus = true) {
+  async openBookmark(id, opts = { switchToPractice: true, shouldFocus: true }) {
+    const switchToPractice = typeof opts === "boolean" ? true : opts.switchToPractice !== false;
+    const shouldFocus = typeof opts === "boolean" ? opts : opts.shouldFocus !== false;
     try {
       const res = await fetch(`/api/bookmarks/${encodeURIComponent(id)}`);
       if (!res.ok) return;
@@ -1557,10 +1704,19 @@ class KeybrApp {
       if (data.gamelogy) this.renderGamelogyHud(data.gamelogy);
 
       this.checkpointBanner.classList.add("hidden");
+      if (switchToPractice && !this.isMobile) {
+        this.mode = "practice";
+        this.practiceSource = "bookmark";
+        this.writePref("kaiboard.mode", "practice");
+        this.writePref("kaiboard.practiceSource", "bookmark");
+      }
       this.renderBookmarkList();
-      this.renderQuestHud();
-      this.loadActiveCheckpointIntoBuffer();
-      if (shouldFocus) this.focusInput();
+      this.syncWorkspaceVisibility();
+      if (this.isBookmarkPractice()) {
+        this.renderQuestHud();
+        this.loadActiveCheckpointIntoBuffer();
+        if (shouldFocus) this.focusInput();
+      }
     } catch (err) {
       console.error("Failed to open bookmark:", err);
     }
@@ -1573,7 +1729,7 @@ class KeybrApp {
       if (this.activeBookmark && this.activeBookmark.id === id) {
         this.activeBookmark = null;
       }
-      await this.refreshBookmarks();
+      await this.refreshBookmarks({ loadActive: this.mode === "practice" && this.practiceSource === "bookmark" });
     } catch (err) {
       console.error("Failed to delete bookmark:", err);
     }
@@ -1650,6 +1806,15 @@ class KeybrApp {
       this.libraryOverallStats.textContent = `${clearedCPs}/${totalCPs} checkpoints (${overallPct}%) · ★ ${totalStars}/${maxStars} · 🐇 ${discoveredLinks}/${totalLinks} links`;
     }
 
+    if (this.bookmarksKpiStrip) {
+      this.bookmarksKpiStrip.innerHTML = `
+        <span class="kpi-pill">📚 <strong>${all.length}</strong> Saved</span>
+        <span class="kpi-pill">🔥 <strong>${clearedCPs} / ${totalCPs}</strong> Checkpoints</span>
+        <span class="kpi-pill">★ <strong>${totalStars} / ${maxStars}</strong> Stars</span>
+        <span class="kpi-pill">🐇 <strong>${discoveredLinks} / ${totalLinks}</strong> Rabbit Holes</span>
+      `;
+    }
+
     // Apply active filter (status, rabbit holes, or source tag web/x/pdf)
     const filtered = all.filter((bm) => {
       const cpLen = (bm.checkpoints || []).length;
@@ -1705,8 +1870,8 @@ class KeybrApp {
       const depthLabel = bm.depth > 0 ? `Depth ${bm.depth}` : "Root";
       const parentTitle = bm.parentId ? (titleById.get(bm.parentId) || bm.parentLabel || "") : "";
       const actionLabel = isActive
-        ? "Playing"
-        : (isComplete ? "Replay" : (cleared > 0 ? `Resume CP ${(bm.activeCheckpoint || 0) + 1}` : "Start Quest"));
+        ? "Practice CP " + ((bm.activeCheckpoint || 0) + 1) + " →"
+        : (isComplete ? "Replay in Practice →" : (cleared > 0 ? `Resume CP ${(bm.activeCheckpoint || 0) + 1} →` : "Practice →"));
 
       const card = document.createElement("article");
       card.className = `bookmark-card${isActive ? " active" : ""}${isComplete ? " completed" : ""}`;
@@ -1868,21 +2033,70 @@ class KeybrApp {
       this.checkpointMap.appendChild(btn);
     }
 
-    // 4. Visual Artifacts Deck (Images) + Rabbit Holes Portal Deck
+    // 4. Right-Side Gadgets Rail: Rabbit Holes + Visual Artifacts + Easter Eggs & Badges
     this.renderImageArtifactsDeck(cp);
     this.renderRabbitHolesDeck(cp);
+    this.renderEasterEggsGadget();
+    if (this.gadgetsRailCount) {
+      const hasArtifacts = (cp.images || []).length > 0;
+      const activeGadgets = hasArtifacts ? 3 : 2;
+      this.gadgetsRailCount.textContent = `${activeGadgets} active`;
+    }
+  }
+
+  renderEasterEggsGadget() {
+    if (!this.easterEggsList || !this.activeBookmark) return;
+    const g = this.latestGamelogy || { badges: [] };
+    const badges = g.badges || [];
+    if (this.easterEggsCount) {
+      this.easterEggsCount.textContent = `${badges.length} unlocked`;
+    }
+
+    const hasDeepDiver = (this.activeBookmark.depth || 0) > 0 || badges.some((b) => b.id === "rabbit_hole_diver");
+    const streakVal = Math.min(50, this.currentStreak || 0);
+    const hasFlowState = streakVal >= 50 || badges.some((b) => b.id === "combo_master");
+
+    this.easterEggsList.innerHTML = `
+      <div class="easter-egg-item${hasDeepDiver ? " unlocked" : ""}">
+        <div class="easter-egg-copy">
+          <span class="easter-egg-name">${hasDeepDiver ? "✨ Deep Diver" : "🔒 Hidden Egg · Deep Diver"}</span>
+          <span class="easter-egg-hint">${hasDeepDiver ? `Reached Depth ${Math.max(1, this.activeBookmark.depth || 1)} via inline link` : "Dive into a Rabbit Hole link"}</span>
+        </div>
+        <span class="${hasDeepDiver ? "checkpoint-xp-pill" : "gadget-pill"}">${hasDeepDiver ? "+50 XP" : "Depth 0"}</span>
+      </div>
+      <div class="easter-egg-item${hasFlowState ? " unlocked" : ""}">
+        <div class="easter-egg-copy">
+          <span class="easter-egg-name">${hasFlowState ? "⚡ Flow State" : "🔒 Hidden Egg · Flow State"}</span>
+          <span class="easter-egg-hint">Hit a 50-key zero-error streak</span>
+        </div>
+        <span class="${hasFlowState ? "checkpoint-xp-pill" : "gadget-pill"}">${hasFlowState ? "Unlocked" : `${streakVal} / 50`}</span>
+      </div>
+    `;
+
+    if (this.uselessTagGadget) {
+      const bm = this.activeBookmark;
+      const uselessTag = bm.uselessTag || "vibe-certified";
+      this.uselessTagGadget.classList.remove("hidden");
+      this.uselessTagGadget.innerHTML = `
+        <span class="useless-tag-gadget-label" title="Auto-assigned useless tag">✨ <strong>${this.escapeHTML(uselessTag)}</strong></span>
+        <button type="button" class="btn-stage-nav" data-testid="gadget-reroll-useless" title="Re-roll useless tag">🎲 Re-roll</button>
+      `;
+      this.uselessTagGadget.querySelector('[data-testid="gadget-reroll-useless"]').addEventListener("click", () => {
+        this.updateBookmarkTags(bm.id, { rerollUseless: true });
+      });
+    }
   }
 
   renderRabbitHolesDeck(cp) {
     const holes = (cp && cp.rabbitHoles) ? cp.rabbitHoles : [];
     const discoveredCount = holes.filter((h) => h.discovered).length;
     this.rabbitHoleSummary.textContent = holes.length > 0
-      ? `${discoveredCount}/${holes.length} discovered in "${cp.title}"`
-      : `No inline links in "${cp.title}" — clear this stage to progress!`;
+      ? `${discoveredCount} / ${holes.length} found`
+      : `0 / 0`;
 
     this.rabbitHoleGrid.innerHTML = "";
     if (holes.length === 0) {
-      this.rabbitHoleGrid.innerHTML = `<span class="rabbithole-empty">This checkpoint has no outbound links. Advance to the next subtitle checkpoint to uncover new rabbit holes.</span>`;
+      this.rabbitHoleGrid.innerHTML = `<span class="rabbithole-empty">No outbound links in this checkpoint. Advance stages to uncover new rabbit holes.</span>`;
       return;
     }
 
@@ -1947,7 +2161,7 @@ class KeybrApp {
   }
 
   async checkInlineRabbitHoleDiscovery() {
-    if (this.mode !== "bookmarks" || !this.activeBookmark) return;
+    if (!this.isBookmarkPractice()) return;
     const cp = this.getActiveCheckpoint();
     if (!cp || !cp.rabbitHoles) return;
 
@@ -2052,7 +2266,8 @@ class KeybrApp {
     this.textBuffer.innerHTML = "";
     if (!this.lessonText) return;
 
-    const activeCP = this.mode === "bookmarks" ? this.getActiveCheckpoint() : null;
+    const isBookmark = this.isBookmarkPractice();
+    const activeCP = isBookmark ? this.getActiveCheckpoint() : null;
     const holes = (activeCP && activeCP.rabbitHoles) ? activeCP.rabbitHoles : [];
 
     const findAnchorHole = (idx) => {
@@ -2064,51 +2279,149 @@ class KeybrApp {
       return null;
     };
 
-    const words = this.lessonText.split(" ");
-    let globalIdx = 0;
+    const appendRangeWords = (parentEl, startIdx, endIdx) => {
+      let i = startIdx;
+      while (i < endIdx) {
+        const wordContainer = document.createElement("span");
+        wordContainer.className = "word-token";
 
-    words.forEach((word, wIdx) => {
-      const wordContainer = document.createElement("span");
-      wordContainer.className = "word-token";
+        while (i < endIdx && this.lessonText[i] !== " ") {
+          const span = document.createElement("span");
+          span.className = "char-span";
+          span.id = `char-${i}`;
+          span.textContent = this.lessonText[i];
 
-      for (let i = 0; i < word.length; i++) {
-        const char = word[i];
-        const span = document.createElement("span");
-        span.className = "char-span";
-        span.id = `char-${globalIdx}`;
-        span.textContent = char;
+          const hole = findAnchorHole(i);
+          if (hole) {
+            span.classList.add("rabbit-anchor");
+            if (hole.discovered) span.classList.add("rabbit-discovered");
+          }
 
-        const hole = findAnchorHole(globalIdx);
-        if (hole) {
-          span.classList.add("rabbit-anchor");
-          if (hole.discovered) span.classList.add("rabbit-discovered");
+          if (i < this.charIndex) {
+            span.classList.add(this.charStatus[i] === "hit" ? "hit" : "miss");
+          } else if (i === this.charIndex) {
+            span.classList.add("cursor");
+          }
+          wordContainer.appendChild(span);
+          i++;
         }
 
-        if (globalIdx < this.charIndex) {
-          span.classList.add(this.charStatus[globalIdx] === "hit" ? "hit" : "miss");
-        } else if (globalIdx === this.charIndex) {
-          span.classList.add("cursor");
+        if (i < endIdx && this.lessonText[i] === " ") {
+          const spaceSpan = document.createElement("span");
+          spaceSpan.className = "char-span special-space";
+          spaceSpan.id = `char-${i}`;
+          spaceSpan.textContent = "␣";
+
+          if (i < this.charIndex) {
+            spaceSpan.classList.add(this.charStatus[i] === "hit" ? "hit" : "miss");
+          } else if (i === this.charIndex) {
+            spaceSpan.classList.add("cursor");
+          }
+          wordContainer.appendChild(spaceSpan);
+          i++;
         }
-        wordContainer.appendChild(span);
-        globalIdx++;
+
+        parentEl.appendChild(wordContainer);
+      }
+    };
+
+    if (!isBookmark) {
+      appendRangeWords(this.textBuffer, 0, this.lessonText.length);
+      return;
+    }
+
+    // Formatted website content rendering (preserves paragraphs, headings, indented lists, blockquotes)
+    const rawBlocks = (activeCP && Array.isArray(activeCP.blocks) && activeCP.blocks.length > 0)
+      ? activeCP.blocks
+      : [{ type: "paragraph", text: this.lessonText, start: 0, end: this.lessonText.length }];
+
+    if (this.docFormatPill) {
+      const hasList = rawBlocks.some((b) => b.type === "list-item" || b.type === "ordered-item");
+      const hasQuote = rawBlocks.some((b) => b.type === "blockquote");
+      const parts = [];
+      if (hasList) parts.push("Indented Lists");
+      if (hasQuote) parts.push("Quotes");
+      this.docFormatPill.textContent = parts.length > 0
+        ? `¶ Formatted Website Structure · ${parts.join(" & ")}`
+        : `¶ Formatted Website Structure`;
+    }
+
+    let currentListEl = null;
+
+    rawBlocks.forEach((blk, idx) => {
+      const isList = blk.type === "list-item" || blk.type === "ordered-item";
+      let contentTarget = null;
+
+      if (isList) {
+        if (!currentListEl) {
+          currentListEl = document.createElement("div");
+          currentListEl.className = "doc-block-list";
+          currentListEl.setAttribute("role", "list");
+          this.textBuffer.appendChild(currentListEl);
+        }
+        const depth = Math.max(1, Math.min(3, blk.depth || 1));
+        const itemEl = document.createElement("div");
+        itemEl.className = "doc-list-item";
+        itemEl.setAttribute("data-depth", String(depth));
+        itemEl.setAttribute("data-testid", "doc-list-item");
+        itemEl.setAttribute("role", "listitem");
+
+        const markerEl = document.createElement("span");
+        markerEl.className = "doc-list-marker";
+        markerEl.setAttribute("aria-hidden", "true");
+        let marker = "•";
+        if (blk.type === "ordered-item") {
+          marker = `${blk.order || 1}.`;
+        } else if (depth === 2) {
+          marker = "◦";
+        } else if (depth >= 3) {
+          marker = "▪";
+        }
+        markerEl.setAttribute("data-marker", marker);
+
+        contentTarget = document.createElement("div");
+        contentTarget.className = "doc-list-content";
+
+        itemEl.appendChild(markerEl);
+        itemEl.appendChild(contentTarget);
+        currentListEl.appendChild(itemEl);
+      } else {
+        currentListEl = null;
+        if (blk.type === "blockquote") {
+          contentTarget = document.createElement("blockquote");
+          contentTarget.className = "doc-block-quote";
+          contentTarget.setAttribute("data-testid", "doc-block-quote");
+        } else if (blk.type === "subheading") {
+          contentTarget = document.createElement("div");
+          contentTarget.className = "doc-block-heading";
+          contentTarget.setAttribute("data-testid", "doc-block-heading");
+        } else {
+          contentTarget = document.createElement("div");
+          contentTarget.className = "doc-block-paragraph";
+          contentTarget.setAttribute("data-testid", "doc-block-paragraph");
+        }
+        this.textBuffer.appendChild(contentTarget);
       }
 
-      if (wIdx < words.length - 1) {
-        const spaceSpan = document.createElement("span");
-        spaceSpan.className = "char-span special-space";
-        spaceSpan.id = `char-${globalIdx}`;
-        spaceSpan.textContent = "␣";
+      const start = Math.max(0, blk.start || 0);
+      const end = Math.min(this.lessonText.length, blk.end || this.lessonText.length);
+      appendRangeWords(contentTarget, start, end);
 
-        if (globalIdx < this.charIndex) {
-          spaceSpan.classList.add(this.charStatus[globalIdx] === "hit" ? "hit" : "miss");
-        } else if (globalIdx === this.charIndex) {
-          spaceSpan.classList.add("cursor");
+      // Bridge space between this block and the next block so Space flows smoothly without Enter friction
+      const nextBlock = rawBlocks[idx + 1];
+      if (nextBlock && end < this.lessonText.length && this.lessonText[end] === " ") {
+        const bridge = document.createElement("span");
+        bridge.className = "char-span special-space doc-block-space-bridge";
+        bridge.id = `char-${end}`;
+        bridge.title = "Press Space to continue to next block";
+        bridge.textContent = "␣";
+        if (end < this.charIndex) {
+          bridge.classList.add(this.charStatus[end] === "hit" ? "hit" : "miss");
+        } else if (end === this.charIndex) {
+          bridge.classList.add("cursor");
         }
-        wordContainer.appendChild(spaceSpan);
-        globalIdx++;
+        contentTarget.appendChild(bridge);
       }
-
-      this.textBuffer.appendChild(wordContainer);
     });
   }
 
@@ -2135,7 +2448,7 @@ class KeybrApp {
     }
     if (e.ctrlKey && e.key === "ArrowRight") {
       e.preventDefault();
-      if (this.mode === "bookmarks" && this.activeBookmark) {
+      if (this.isBookmarkPractice()) {
         const next = (this.activeBookmark.activeCheckpoint + 1) % this.activeBookmark.checkpoints.length;
         this.selectCheckpoint(next);
       } else {
@@ -2187,7 +2500,7 @@ class KeybrApp {
         if (nextSpan) nextSpan.classList.add("cursor");
         this.updateKeyboardTargetKey();
       } else {
-        if (this.mode === "bookmarks" && this.activeBookmark) {
+        if (this.isBookmarkPractice()) {
           this.finishCheckpoint();
         } else {
           this.finishLesson();
@@ -2235,12 +2548,16 @@ class KeybrApp {
       });
       if (res.ok) {
         const data = await res.json();
+        this.currentStreak = data.accuracyStreak || 0;
         this.accuracyStreakText.textContent = data.accuracyStreak > 0
           ? `Streak: ${data.accuracyStreak} keys without error.`
           : "No accuracy streaks.";
         if (data.comboMultiplier) {
           this.hudCombo.textContent = `x${data.comboMultiplier}`;
           this.hudCombo.classList.toggle("hot", data.comboMultiplier >= 2);
+        }
+        if (this.isBookmarkPractice()) {
+          this.renderEasterEggsGadget();
         }
       }
     } catch (_) {}
@@ -2338,6 +2655,7 @@ class KeybrApp {
 
   renderGamelogyHud(g) {
     if (!g) return;
+    this.latestGamelogy = g;
     this.hudLevel.textContent = `Lvl ${g.level || 1}`;
     this.hudRank.textContent = g.rankTitle || "Novice Scribe";
     this.hudXpFill.style.width = `${Math.min(100, g.levelProgress || 0)}%`;
@@ -2349,6 +2667,9 @@ class KeybrApp {
     this.badgesStrip.innerHTML = (g.badges || [])
       .map((b) => `<span class="badge-chip" data-testid="badge-chip" title="${this.escapeAttr(b.description)}">${b.icon} ${this.escapeHTML(b.name)}</span>`)
       .join("");
+    if (this.isBookmarkPractice()) {
+      this.renderEasterEggsGadget();
+    }
   }
 
   updateStateView(state) {
@@ -2365,6 +2686,7 @@ class KeybrApp {
     this.currentKeyBadge.textContent = state.currentKey;
     this.calibrationStatus.textContent = state.calibrationMessage || "Not calibrated, need more samples.";
 
+    this.currentStreak = state.accuracyStreak || 0;
     this.accuracyStreakText.textContent = state.accuracyStreak > 0
       ? `Streak: ${state.accuracyStreak} keys without error.`
       : "No accuracy streaks.";

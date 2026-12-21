@@ -193,6 +193,68 @@ func TestParseFxTwitterJSON_XArticleWithImagesAndHeadings(t *testing.T) {
 	}
 }
 
+func TestParseHTML_PreservesFormattedBlocksAndNestedLists(t *testing.T) {
+	htmlDoc := `<!doctype html><html><body><article>
+		<h1>Structured Article</h1>
+		<p>Lead paragraph before the list.</p>
+		<ul>
+			<li>First level item.
+				<ul>
+					<li>Nested second level item with <a href="https://ratatui.rs/">Ratatui</a>.</li>
+				</ul>
+			</li>
+		</ul>
+		<ol>
+			<li>Ordered step one.</li>
+			<li>Ordered step two.</li>
+		</ol>
+		<blockquote><p>Quoted insight worth typing carefully.</p></blockquote>
+	</article></body></html>`
+
+	art, err := ParseHTML("https://example.org/structured", htmlDoc)
+	if err != nil {
+		t.Fatalf("ParseHTML failed: %v", err)
+	}
+	if len(art.Checkpoints) != 1 {
+		t.Fatalf("expected 1 checkpoint, got %d", len(art.Checkpoints))
+	}
+	cp := art.Checkpoints[0]
+	if len(cp.Blocks) != 6 {
+		t.Fatalf("expected 6 formatted blocks, got %d: %+v", len(cp.Blocks), cp.Blocks)
+	}
+
+	want := []struct {
+		typ   string
+		depth int
+		order int
+	}{
+		{"paragraph", 0, 0},
+		{"list-item", 1, 0},
+		{"list-item", 2, 0},
+		{"ordered-item", 1, 1},
+		{"ordered-item", 1, 2},
+		{"blockquote", 0, 0},
+	}
+	for i, w := range want {
+		b := cp.Blocks[i]
+		if b.Type != w.typ || b.Depth != w.depth || b.Order != w.order {
+			t.Errorf("block %d: got (%s, depth=%d, order=%d), want (%s, depth=%d, order=%d)",
+				i, b.Type, b.Depth, b.Order, w.typ, w.depth, w.order)
+		}
+		if cp.Text[b.Start:b.End] != b.Text {
+			t.Errorf("block %d slice mismatch: cp.Text[%d:%d]=%q, want %q", i, b.Start, b.End, cp.Text[b.Start:b.End], b.Text)
+		}
+	}
+
+	if len(cp.RabbitHoles) != 1 {
+		t.Fatalf("expected 1 rabbit hole inside nested list item, got %d", len(cp.RabbitHoles))
+	}
+	rh := cp.RabbitHoles[0]
+	if cp.Text[rh.AnchorStart:rh.AnchorEnd] != "Ratatui" {
+		t.Errorf("expected rabbit hole slice 'Ratatui', got %q", cp.Text[rh.AnchorStart:rh.AnchorEnd])
+	}
+}
+
 func TestLiveFetch_XAndPDF(t *testing.T) {
 	if os.Getenv("KAIBOARD_LIVE_TEST") != "1" {
 		t.Skip("set KAIBOARD_LIVE_TEST=1 to run live X and PDF scrape tests")
